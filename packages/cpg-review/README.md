@@ -1,5 +1,7 @@
 # CPG Review Tool
 
+[繁體中文使用手冊](./USER-GUIDE.zh-TW.md)
+
 The CPG (Clinical Practice Guidelines) Review tool renders a flow diagram dynamically based on FHIR plan definitions. Each plan action is displayed as a node in the diagram. Where a resource is nested as action.definitionCanonical, the resolved resource is represented as:
 
 - Child action nodes, where the resolved resource is a plan definition; OR
@@ -32,6 +34,10 @@ npm run dev
 ```
 
 Open [http://localhost:3000](http://localhost:3000) in browser.
+
+Uploaded packages are saved in the browser's IndexedDB and restored on reload.
+Browser storage limits and privacy settings still apply; if saving fails, the
+package remains available only until the page is closed or reloaded.
 
 ## Docker
 

@@ -117,10 +117,11 @@ const EndpointsConfiguration = forwardRef<
           <div className="endpoints-config-field">
             <h3 className="form-title">CPG Engine Endpoint</h3>
             <p className="form-description">
-              Endpoint for PlanDefinition $apply operations
+              Use {'{id}'} in the PlanDefinition instance-level $apply path to
+              insert the selected PlanDefinition ID.
             </p>
             <Input
-              placeholder="http://localhost:8080/fhir/PlanDefinition/$r5.apply"
+              placeholder="http://localhost:8080/fhir/PlanDefinition/{id}/$apply"
               value={config.cpgEngineEndpoint}
               onChange={(e) => updateField('cpgEngineEndpoint', e.target.value)}
             />

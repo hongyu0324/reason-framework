@@ -5,6 +5,7 @@ import {
   toServerReachableEndpointUrl,
   toUserFacingEndpointText,
 } from './endpointUrls'
+import { resolveApplyEndpoint } from 'utils/fhirApplyEndpoint'
 
 const getQuestionnaireCanonical = (questionnaire: fhir4.Questionnaire) => {
   if (questionnaire.url != null) {
@@ -18,14 +19,15 @@ const getQuestionnaireCanonical = (questionnaire: fhir4.Questionnaire) => {
 }
 
 export interface ApplyPayload {
-  dataPayload: fhir4.Bundle | undefined
+  dataPayload?: fhir4.Bundle
   subjectPayload: string
   cpgEngineEndpointPayload: string
-  contentEndpointPayload: string
-  txEndpointPayload: string
+  contentEndpointPayload?: string
+  txEndpointPayload?: string
   dataEndpointPayload?: string
   planDefinition: fhir4.PlanDefinition
-  questionnaire: fhir4.Questionnaire | undefined
+  questionnaire?: fhir4.Questionnaire
+  includeRequestDetails?: boolean
 }
 
 export async function POST(req: NextRequest) {
@@ -38,20 +40,139 @@ export async function POST(req: NextRequest) {
     dataEndpointPayload,
     planDefinition,
     questionnaire,
+    includeRequestDetails,
   } = (await req.json()) as ApplyPayload
+  let applyEndpoint: ReturnType<typeof resolveApplyEndpoint>
+  try {
+    applyEndpoint = resolveApplyEndpoint(
+      cpgEngineEndpointPayload,
+      planDefinition?.id
+    )
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : 'Invalid CPG Engine Endpoint.'
+    return NextResponse.json({ message }, { status: 400 })
+  }
+
+  if (applyEndpoint.instanceLevel && (dataPayload != null || questionnaire)) {
+    return NextResponse.json(
+      {
+        message:
+          'Instance-level $apply uses the selected subject on the FHIR Server and does not accept a Bundle or questionnaire payload.',
+      },
+      { status: 400 }
+    )
+  }
+
   const serverCpgEngineEndpoint = toServerReachableEndpointUrl(
-    cpgEngineEndpointPayload
+    applyEndpoint.url
   )
-  const serverContentEndpoint = toServerReachableEndpointUrl(
-    contentEndpointPayload
-  )
-  const serverTxEndpoint = toServerReachableEndpointUrl(txEndpointPayload)
+  const serverContentEndpoint = contentEndpointPayload
+    ? toServerReachableEndpointUrl(contentEndpointPayload)
+    : undefined
+  const serverTxEndpoint = txEndpointPayload
+    ? toServerReachableEndpointUrl(txEndpointPayload)
+    : undefined
   const serverDataEndpoint =
     dataEndpointPayload != null
       ? toServerReachableEndpointUrl(dataEndpointPayload)
       : undefined
 
-  if (questionnaire != null) {
+  let parameters: fhir4.Parameters
+  if (applyEndpoint.instanceLevel) {
+    parameters = {
+      resourceType: 'Parameters',
+      parameter: [{ name: 'subject', valueString: subjectPayload }],
+    }
+  } else {
+    if (!serverContentEndpoint || !serverTxEndpoint) {
+      return NextResponse.json(
+        { message: 'Content and Terminology endpoints are required.' },
+        { status: 400 }
+      )
+    }
+    parameters = {
+      resourceType: 'Parameters',
+      parameter: [
+        {
+          name: 'planDefinition',
+          resource: planDefinition,
+        },
+        ...(dataPayload != null
+          ? [{ name: 'data', resource: dataPayload }]
+          : []),
+        {
+          name: 'subject',
+          valueString: subjectPayload,
+        },
+        ...(serverDataEndpoint
+          ? [
+              {
+                name: 'dataEndpoint',
+                resource: {
+                  resourceType: 'Endpoint',
+                  address: serverDataEndpoint,
+                  status: 'active',
+                  payloadType: [
+                    {
+                      coding: [
+                        {
+                          code: 'data',
+                        },
+                      ],
+                    },
+                  ],
+                  connectionType: {
+                    code: 'hl7-fhir-rest',
+                  },
+                } as fhir4.Endpoint,
+              },
+            ]
+          : []),
+        {
+          name: 'contentEndpoint',
+          resource: {
+            resourceType: 'Endpoint',
+            address: serverContentEndpoint,
+            status: 'active',
+            payloadType: [
+              {
+                coding: [
+                  {
+                    code: 'content',
+                  },
+                ],
+              },
+            ],
+            connectionType: {
+              code: 'hl7-fhir-rest',
+            },
+          },
+        },
+        {
+          name: 'terminologyEndpoint',
+          resource: {
+            resourceType: 'Endpoint',
+            address: serverTxEndpoint,
+            status: 'active',
+            payloadType: [
+              {
+                coding: [
+                  {
+                    code: 'terminology',
+                  },
+                ],
+              },
+            ],
+            connectionType: {
+              code: 'hl7-fhir-rest',
+            },
+          },
+        },
+      ],
+    }
+  }
+  if (questionnaire != null && !applyEndpoint.instanceLevel) {
     const questionnaireCanonical = getQuestionnaireCanonical(questionnaire)
     const bundle: fhir4.Bundle = {
       resourceType: 'Bundle',
@@ -76,84 +197,6 @@ export async function POST(req: NextRequest) {
       console.log('Unable to post questionnaire')
     }
   }
-  const parameters: fhir4.Parameters = {
-    resourceType: 'Parameters',
-    parameter: [
-      {
-        name: 'planDefinition',
-        resource: planDefinition,
-      },
-      ...(dataPayload != null ? [{ name: 'data', resource: dataPayload }] : []),
-      {
-        name: 'subject',
-        valueString: subjectPayload,
-      },
-      ...(serverDataEndpoint
-        ? [
-            {
-              name: 'dataEndpoint',
-              resource: {
-                resourceType: 'Endpoint',
-                address: serverDataEndpoint,
-                status: 'active',
-                payloadType: [
-                  {
-                    coding: [
-                      {
-                        code: 'data',
-                      },
-                    ],
-                  },
-                ],
-                connectionType: {
-                  code: 'hl7-fhir-rest',
-                },
-              } as fhir4.Endpoint,
-            },
-          ]
-        : []),
-      {
-        name: 'contentEndpoint',
-        resource: {
-          resourceType: 'Endpoint',
-          address: serverContentEndpoint,
-          status: 'active',
-          payloadType: [
-            {
-              coding: [
-                {
-                  code: 'content',
-                },
-              ],
-            },
-          ],
-          connectionType: {
-            code: 'hl7-fhir-rest',
-          },
-        },
-      },
-      {
-        name: 'terminologyEndpoint',
-        resource: {
-          resourceType: 'Endpoint',
-          address: serverTxEndpoint,
-          status: 'active',
-          payloadType: [
-            {
-              coding: [
-                {
-                  code: 'terminology',
-                },
-              ],
-            },
-          ],
-          connectionType: {
-            code: 'hl7-fhir-rest',
-          },
-        },
-      },
-    ],
-  }
   try {
     const response = await fetch(serverCpgEngineEndpoint, {
       method: 'POST',
@@ -169,10 +212,22 @@ export async function POST(req: NextRequest) {
       const message = toUserFacingEndpointText(
         `Error running $apply: ${JSON.stringify(json)}`
       )
-      console.error(message)
-      return NextResponse.json({ message }, { status: response.status })
+      console.error(`Error running $apply (HTTP ${response.status})`)
+      return NextResponse.json(
+        includeRequestDetails
+          ? {
+              message: `Error running $apply (HTTP ${response.status}).`,
+              request: parameters,
+              response: json,
+            }
+          : { message },
+        { status: response.status }
+      )
     }
-    return NextResponse.json(json, { status: response.status })
+    return NextResponse.json(
+      includeRequestDetails ? { request: parameters, response: json } : json,
+      { status: response.status }
+    )
   } catch (error) {
     const message = toUserFacingEndpointText(
       `Problem fetching FHIR package: ${error}`

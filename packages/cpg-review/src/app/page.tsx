@@ -1,4 +1,5 @@
 'use client'
+import './utils/antdReactCompatibility'
 import { useState, useEffect } from 'react'
 import BrowserResolver from './resolver/browser'
 import {
@@ -6,11 +7,16 @@ import {
   UploadSectionProps,
 } from './components/UploadSection'
 import { NodeContent } from './types/NodeProps'
-import { UploadFile } from 'antd'
+import { message, UploadFile } from 'antd'
 import Header from './components/Header'
 import ContentSection from './components/ContentSection'
 import dynamic from 'next/dynamic'
 import LoadIndicator from './components/LoadIndicator'
+import { loadPackage } from './utils/packageStorage'
+import {
+  extractBundlesFromResolver,
+  indexPackageBundles,
+} from './utils/packageBundleExtractor'
 
 const UploadSection = dynamic(() => import('@/components/UploadSection'), {
   ssr: false,
@@ -30,6 +36,7 @@ export default function App() {
   const [sidePanelView, setSidePanelView] = useState<SidePanelView>(undefined)
   const [showUploadPage, setShowUploadPage] = useState<boolean>(true)
   const [selectedNode, setSelectedNode] = useState<string | undefined>()
+  const [restoring, setRestoring] = useState(true)
 
   /** Page.tsx manages upload form payload to preserve form after submit */
   const [packageTypePayload, setPackageTypePayload] = useState<string>('file')
@@ -42,14 +49,58 @@ export default function App() {
   >()
 
   useEffect(() => {
-    const storedContent = localStorage.getItem('resolver')
-    const storedPlan = localStorage.getItem('planDefinition')
-    if (storedContent != null) {
-      const browserResolver = new BrowserResolver(storedContent)
-      setResolver(browserResolver)
-      if (storedPlan != null) {
-        setPlanDefinition(JSON.parse(storedPlan))
+    let active = true
+    const restore = async () => {
+      try {
+        const storedContent = localStorage.getItem('resolver')
+        const storedPlan = localStorage.getItem('planDefinition')
+        const selectedCanonical = localStorage.getItem('selectedPlanCanonical')
+        let blob: Blob | undefined
+        try {
+          blob = await loadPackage()
+        } catch (error) {
+          if (!storedContent) throw error
+          console.error('Unable to access package storage:', error)
+          if (active) {
+            message.warning('Unable to access browser package storage.')
+          }
+        }
+        const browserResolver = blob
+          ? await new BrowserResolver().decompress(blob)
+          : storedContent
+          ? new BrowserResolver(storedContent)
+          : undefined
+        if (!active) return
+        if (blob && !browserResolver) {
+          throw new Error('Unable to decompress saved package')
+        }
+        if (browserResolver) {
+          indexPackageBundles(extractBundlesFromResolver(browserResolver))
+          setResolver(browserResolver)
+          const selectedPlan = selectedCanonical
+            ? browserResolver.resolveCanonical(selectedCanonical)
+            : storedPlan
+            ? JSON.parse(storedPlan)
+            : undefined
+          if (selectedPlan?.resourceType === 'PlanDefinition') {
+            setPlanDefinition(selectedPlan)
+            setPlanDefinitionPayload(selectedCanonical ?? selectedPlan.url)
+          }
+        }
+      } catch (error) {
+        if (active) {
+          console.error('Unable to restore saved package:', error)
+          message.warning(
+            'Unable to restore saved content from browser storage.'
+          )
+        }
+      } finally {
+        if (active) setRestoring(false)
       }
+    }
+    restore()
+    return () => {
+      active = false
     }
   }, [])
 
@@ -110,7 +161,9 @@ export default function App() {
         />
       </div>
       <div className="content-container">
-        {!showUploadPage ? (
+        {restoring ? (
+          <LoadIndicator />
+        ) : !showUploadPage ? (
           <ContentSection {...contentSectionProps} />
         ) : (
           <UploadSection {...uploadSectionProps} />

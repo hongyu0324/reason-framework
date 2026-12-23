@@ -2,6 +2,7 @@ const MAX_PER_KEY = 10
 const PACKAGE_KEY = 'cpg-review:recent-patients:package'
 const PACKAGE_CATALOG_KEY = 'cpg-review:package-catalog'
 const PATIENTS_PREFIX = 'cpg-review:recent-patients:'
+let packageCatalog: PackagePatientSummary[] = []
 
 function endpointKey(url: string): string {
   return `${PATIENTS_PREFIX}endpoint:${url}`
@@ -114,37 +115,31 @@ export function getAllPatients(endpointUrl?: string): PatientSummary[] {
  */
 export function clearAll(): void {
   allStorageKeys().forEach((k) => localStorage.removeItem(k))
-  localStorage.removeItem(PACKAGE_CATALOG_KEY)
+  clearPackageCatalog()
 }
 
 /**
  * Replace the package catalog (all bundles available from the current upload).
- * This is the full index written at upload time; it is NOT included in
- * getAllPatients() — only explicitly selected bundles go to PACKAGE_KEY.
+ * The index is held in memory and rebuilt from the package on reload; it is
+ * not included in getAllPatients().
  */
 export function setPackageCatalog(bundles: PackagePatientSummary[]): void {
-  localStorage.setItem(PACKAGE_CATALOG_KEY, JSON.stringify(bundles))
+  packageCatalog = bundles
+  localStorage.removeItem(PACKAGE_CATALOG_KEY)
 }
 
 /**
  * Return all entries in the package catalog (uploaded bundles), sorted newest first.
  */
 export function getPackageCatalog(): PackagePatientSummary[] {
-  try {
-    const raw = JSON.parse(
-      localStorage.getItem(PACKAGE_CATALOG_KEY) ?? '[]'
-    ) as Array<Partial<PackagePatientSummary>>
-    // Drop stale entries missing resourceType
-    return raw.filter((p): p is PackagePatientSummary => p.resourceType != null)
-  } catch {
-    return []
-  }
+  return packageCatalog
 }
 
 /**
- * Remove the package catalog from localStorage.
+ * Remove the in-memory catalog and any catalog saved by older versions.
  */
 export function clearPackageCatalog(): void {
+  packageCatalog = []
   localStorage.removeItem(PACKAGE_CATALOG_KEY)
 }
 

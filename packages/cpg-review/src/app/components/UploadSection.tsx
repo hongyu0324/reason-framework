@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react'
+import { useState, useRef, useEffect } from 'react'
 import {
   Form,
   message,
@@ -21,6 +21,8 @@ import {
   indexPackageBundles,
 } from 'utils/packageBundleExtractor'
 import { clearAll } from 'utils/recentPatientsStore'
+import { clearPackage, savePackage } from 'utils/packageStorage'
+import { fetchPlanDefinitionsFromFhirServer } from 'utils/fhirServerPlanDefinitions'
 import '@/styles/uploadSection.css'
 
 const CPG_PATHWAY_DEF =
@@ -65,7 +67,33 @@ export interface PlanDefinitionSelectionOption {
   planDefinition: fhir4.PlanDefinition
   label: string | undefined
   type: PlanType
+  value: string
 }
+
+const getPlanOptionType = (planDefinition: fhir4.PlanDefinition): PlanType => {
+  const { meta } = planDefinition
+  if (meta?.profile?.includes(CPG_PATHWAY_DEF)) return 'CPG Pathway'
+  if (meta?.profile?.includes(CPG_STRATEGY_DEF)) return 'CPG Strategy'
+  if (meta?.profile?.includes(CPG_RECOMMENDATION_DEF))
+    return 'CPG Recommendation'
+  return 'Plan Definition'
+}
+
+const formatPlanOptions = (plans: fhir4.PlanDefinition[]) =>
+  plans
+    .map((plan) => ({
+      planDefinition: plan,
+      type: getPlanOptionType(plan),
+      label: formatTitle(plan),
+      value: plan.url ?? `PlanDefinition/${plan.id ?? ''}`,
+    }))
+    .sort(
+      (a, b) =>
+        SORTED_CPG_PLAN_TYPES.indexOf(a.type) -
+          SORTED_CPG_PLAN_TYPES.indexOf(b.type) ||
+        a.label?.localeCompare(b.label ?? '') ||
+        0
+    )
 
 const UploadSection = (uploadSectionProps: UploadSectionProps) => {
   const {
@@ -88,46 +116,20 @@ const UploadSection = (uploadSectionProps: UploadSectionProps) => {
   const [loadingEndpoint, setLoadingEndpoint] = useState(false)
   const [uploaded, setUploaded] = useState<RcFile | Blob | undefined>()
   const [form] = Form.useForm()
+  const uploadGeneration = useRef(0)
+  const endpointGeneration = useRef(0)
 
-  const getPlanOptionType = (
-    planDefinition: fhir4.PlanDefinition
-  ): PlanType => {
-    let type
-    const { meta } = planDefinition
-    if (meta?.profile?.find((profile) => profile === CPG_PATHWAY_DEF)) {
-      type = 'CPG Pathway'
-    } else if (meta?.profile?.find((profile) => profile === CPG_STRATEGY_DEF)) {
-      type = 'CPG Strategy'
-    } else if (
-      meta?.profile?.find((profile) => profile === CPG_RECOMMENDATION_DEF)
-    ) {
-      type = 'CPG Recommendation'
-    } else {
-      type = 'Plan Definition'
+  useEffect(() => {
+    if (resolver) {
+      const plans = Array.from(
+        new Set([
+          ...Object.values(resolver.resourcesByCanonical),
+          ...Object.values(resolver.resourcesByReference),
+        ])
+      ).filter(is.PlanDefinition)
+      setPlanDefinitionSelectionOptions(formatPlanOptions(plans))
     }
-    return type
-  }
-  /** Sort plan definition options alphabetically with preference for plan type 1. pathway 2. strategy 3. recommendation 4. plan definition */
-  const formatPlanOptions = (planDefinitionOptions: fhir4.PlanDefinition[]) => {
-    return planDefinitionOptions
-      .map((plan) => {
-        const type = getPlanOptionType(plan)
-        const label = formatTitle(plan)
-        return {
-          planDefinition: plan,
-          type,
-          label,
-        }
-      })
-      .sort((a, b) => {
-        return (
-          SORTED_CPG_PLAN_TYPES.indexOf(a.type) -
-            SORTED_CPG_PLAN_TYPES.indexOf(b.type) ||
-          a.label?.localeCompare(b.label ?? '') ||
-          0
-        )
-      })
-  }
+  }, [resolver, setPlanDefinitionSelectionOptions])
 
   /**
    * Reference to debounced function with delayed execution:
@@ -135,39 +137,84 @@ const UploadSection = (uploadSectionProps: UploadSectionProps) => {
    * Called on endpoint input change (handleInputChange()) such that endpoint is used to fetch or return error message 2000ms after user stops typing.
    */
   const handleEndpointInput = useRef(
-    debounce(async (value) => {
-      if (value.startsWith('https://') || value.startsWith('http://')) {
-        const response = await fetch(`/api/fhir-package?url=${value}`)
-        if (response.status === 200) {
-          const blob = await response.blob()
-          setUploaded(blob)
-          await handleUploadFile(blob)
-        } else {
-          const json = await response.json()
-          message.error(json.message)
-        }
-      } else if (value !== '') {
-        message.error('Not a valid URL')
+    debounce(async (value: string, sourceType: string, generation: number) => {
+      if (!value.startsWith('https://') && !value.startsWith('http://')) {
+        if (value !== '') message.error('Not a valid URL')
+        if (generation === endpointGeneration.current) setLoadingEndpoint(false)
+        return
       }
-      setLoadingEndpoint(false)
+
+      try {
+        if (sourceType === 'rest') {
+          const response = await fetch(
+            `/api/fhir-package?url=${encodeURIComponent(value)}`
+          )
+          if (response.status === 200) {
+            const blob = await response.blob()
+            if (generation !== endpointGeneration.current) return
+            setUploaded(blob)
+            await handleUploadFile(blob)
+          } else {
+            if (generation !== endpointGeneration.current) return
+            const json = await response.json()
+            message.error(json.message)
+          }
+        } else {
+          const { resolver: serverResolver, planDefinitions } =
+            await fetchPlanDefinitionsFromFhirServer(value)
+          if (generation !== endpointGeneration.current) return
+          setResolver(serverResolver)
+          setPlanDefinition(undefined)
+          setPlanDefinitionSelectionOptions(formatPlanOptions(planDefinitions))
+          clearAll()
+          if (planDefinitions.length === 0) {
+            message.error('FHIR server did not return any PlanDefinitions.')
+          } else {
+            message.success(
+              `Loaded ${planDefinitions.length} PlanDefinition${
+                planDefinitions.length === 1 ? '' : 's'
+              } from the FHIR server`
+            )
+          }
+        }
+      } catch (error) {
+        if (generation !== endpointGeneration.current) return
+        console.error('Unable to load content from endpoint:', error)
+        message.error(
+          error instanceof Error
+            ? error.message
+            : 'Unable to load content from endpoint.'
+        )
+      } finally {
+        if (generation === endpointGeneration.current) setLoadingEndpoint(false)
+      }
     }, 2000)
   ).current
 
   const handleEndpointChange = async (
     e: React.ChangeEvent<HTMLInputElement>
   ) => {
+    const generation = ++endpointGeneration.current
     setLoadingEndpoint(true)
     setEndpointPayload(e.target.value)
-    handleEndpointInput(e.target.value)
+    handleEndpointInput(e.target.value, packageTypePayload, generation)
   }
 
   const resetLocalStorage = () => {
+    uploadGeneration.current++
     localStorage.removeItem('resolver')
     localStorage.removeItem('planDefinition')
+    localStorage.removeItem('selectedPlanCanonical')
     localStorage.removeItem('applyPayload')
+    clearPackage().catch((error) => {
+      console.error('Unable to clear saved package:', error)
+      message.error('Unable to clear the saved package from browser storage.')
+    })
   }
 
   const resetForm = () => {
+    endpointGeneration.current++
+    handleEndpointInput.cancel()
     setFileList([])
     setUploaded(undefined)
     setPlanDefinitionSelectionOptions(undefined)
@@ -189,8 +236,20 @@ const UploadSection = (uploadSectionProps: UploadSectionProps) => {
 
   const handleSubmit = (e: Event) => {
     if (resolver != null) {
-      const plan = resolveCanonical(planDefinitionPayload, resolver)
+      const plan =
+        resolveCanonical(planDefinitionPayload, resolver) ??
+        resolver.resolveReference(planDefinitionPayload)
       if (is.PlanDefinition(plan)) {
+        try {
+          if (planDefinitionPayload) {
+            localStorage.setItem('selectedPlanCanonical', planDefinitionPayload)
+          }
+        } catch (error) {
+          console.error('Unable to save selected plan:', error)
+          message.warning(
+            'The selected plan will not be restored after reload.'
+          )
+        }
         setPlanDefinition(plan)
         setShowUploadPage(false)
       }
@@ -199,53 +258,65 @@ const UploadSection = (uploadSectionProps: UploadSectionProps) => {
 
   const handleUploadFile = async (rawData: RcFile | Blob) => {
     if (rawData != null) {
+      const generation = ++uploadGeneration.current
       let resolver = new BrowserResolver()
-      resolver.decompress(rawData).then((decompressed) => {
-        if (decompressed instanceof Error) {
-          message.error(
-            'Unable to process compressed data. Ensure that the data is a FHIR Implementation Guide Package ending in .tgz'
-          )
-        } else if (decompressed instanceof BrowserResolver) {
-          const { resourcesByCanonical } = resolver
-          const plans = Object.keys(resourcesByCanonical)
-            .map((k: string) => {
-              const resource = resourcesByCanonical[k]
-              if (is.PlanDefinition(resource)) {
-                return resource
+      resolver
+        .decompress(rawData)
+        .then(async (decompressed) => {
+          if (generation !== uploadGeneration.current) return
+          if (decompressed instanceof Error) {
+            message.error(
+              'Unable to process compressed data. Ensure that the data is a FHIR Implementation Guide Package ending in .tgz'
+            )
+          } else if (decompressed instanceof BrowserResolver) {
+            const { resourcesByCanonical } = resolver
+            const plans = Object.keys(resourcesByCanonical)
+              .map((k: string) => {
+                const resource = resourcesByCanonical[k]
+                if (is.PlanDefinition(resource)) {
+                  return resource
+                }
+              })
+              .filter(notEmpty)
+            if (plans?.length > 0) {
+              setPlanDefinitionSelectionOptions(formatPlanOptions(plans))
+              resetLocalStorage()
+              const activeGeneration = uploadGeneration.current
+              clearAll()
+              setPlanDefinition(undefined)
+              setResolver(decompressed)
+
+              const bundles = extractBundlesFromResolver(decompressed)
+              const indexedCount = indexPackageBundles(bundles)
+
+              try {
+                await savePackage(rawData)
+                if (activeGeneration !== uploadGeneration.current) return
+                const bundleText = indexedCount
+                  ? ` and indexed ${indexedCount} test bundle${
+                      indexedCount === 1 ? '' : 's'
+                    }`
+                  : ''
+                message.success(`Saved content to browser storage${bundleText}`)
+              } catch (e) {
+                console.error('Unable to save package:', e)
+                message.warning(
+                  'Unable to save content to browser storage. Content can be reviewed but will not be saved between sessions.'
+                )
               }
-            })
-            .filter(notEmpty)
-          if (plans?.length > 0) {
-            setPlanDefinitionSelectionOptions(formatPlanOptions(plans))
-            resetLocalStorage()
-            clearAll()
-            setPlanDefinition(undefined)
-            setResolver(decompressed)
-
-            const bundles = extractBundlesFromResolver(decompressed)
-            const indexedCount = indexPackageBundles(bundles)
-
-            try {
-              localStorage.setItem('resolver', JSON.stringify(decompressed))
-              const bundleText = indexedCount
-                ? ` and indexed ${indexedCount} test bundle${
-                    indexedCount === 1 ? '' : 's'
-                  }`
-                : ''
-              message.success(`Saved content to local storage${bundleText}`)
-            } catch (e) {
-              console.error(e)
-              message.info(
-                'Unable to save content to local storage. Content can be reviewed but will not be saved between sessions.'
+            } else {
+              message.error(
+                'Unable to find plan definitions. Please load content with at least one plan definition'
               )
             }
           } else {
-            message.error(
-              'Unable to find plan definitions. Please load content with at least one plan definition'
-            )
+            message.error('Unable to process the FHIR package.')
           }
-        }
-      })
+        })
+        .catch((error) => {
+          console.error('Unable to process the FHIR package:', error)
+          message.error('Unable to process the FHIR package.')
+        })
     } else {
       message.error(
         'Please upload a compressed FHIR Implementation Guide Package ending in .tgz'
@@ -300,7 +371,7 @@ const UploadSection = (uploadSectionProps: UploadSectionProps) => {
   let uploadFormItem
   if (packageTypePayload === 'file') {
     uploadFormItem = (
-      <Form.Item name="upload" className="form-item upload">
+      <Form.Item className="form-item upload">
         <h1 className="form-title">Upload package</h1>
         <p className="form-description">
           Add an r4 FHIR implementation guide package. Use the generated{' '}
@@ -331,19 +402,24 @@ const UploadSection = (uploadSectionProps: UploadSectionProps) => {
     )
   } else {
     uploadFormItem = (
-      <Form.Item
-        name="endpoint"
-        valuePropName="fileList"
-        getValueFromEvent={(e) => e.fileList}
-        className="form-item upload"
-      >
-        <h1 className="form-title">Set content endpoint</h1>
+      <Form.Item className="form-item upload">
+        <h1 className="form-title">
+          {packageTypePayload === 'rest'
+            ? 'Set content endpoint'
+            : 'Set FHIR server endpoint'}
+        </h1>
         <p className="form-description">
-          Specify endpoint address for r4 FHIR implementation guide package.
+          {packageTypePayload === 'rest'
+            ? 'Specify the URL of an r4 FHIR implementation guide package.'
+            : 'Specify the base URL of a FHIR server to search for PlanDefinitions.'}
         </p>
         <div className="endpoint-input-wrapper">
           <Input
-            placeholder="https://packages.simplifier.net/hl7.fhir.uv.cpg/2.0.0"
+            placeholder={
+              packageTypePayload === 'rest'
+                ? 'https://packages.simplifier.net/hl7.fhir.uv.cpg/2.0.0'
+                : 'https://example.org/fhir'
+            }
             onChange={handleEndpointChange}
             value={endpointPayload}
           />
@@ -365,11 +441,10 @@ const UploadSection = (uploadSectionProps: UploadSectionProps) => {
         autoComplete="off"
         style={{ marginTop: '2rem' }}
       >
-        <Form.Item name="packageTypePayload" className="form-item">
+        <Form.Item className="form-item">
           <h1 className="form-title">Select FHIR package type</h1>
           <p className="form-description">
-            Choose to upload FHIR package from local filesystem or rest
-            endpoint.
+            Choose a local package, a package URL, or a FHIR server.
           </p>
           <Radio.Group
             value={packageTypePayload}
@@ -378,10 +453,11 @@ const UploadSection = (uploadSectionProps: UploadSectionProps) => {
           >
             <Radio value="file">File</Radio>
             <Radio value="rest">Rest</Radio>
+            <Radio value="fhir-server">FHIR Server</Radio>
           </Radio.Group>
         </Form.Item>
         {uploadFormItem}
-        <Form.Item name="select" className="form-item">
+        <Form.Item className="form-item">
           <h1 className="form-title">Select plan definition</h1>
           <p className="form-description">
             Select a plan definition for review. Recommend using a{' '}
@@ -397,6 +473,7 @@ const UploadSection = (uploadSectionProps: UploadSectionProps) => {
           </p>
           <Select
             onChange={handlePlanSelectionChange}
+            value={planDefinitionPayload}
             placeholder={
               planDefinitionSelectionOptions == null
                 ? 'Upload content to view plans'
@@ -406,9 +483,9 @@ const UploadSection = (uploadSectionProps: UploadSectionProps) => {
             disabled={planDefinitionSelectionOptions == null}
           >
             {planDefinitionSelectionOptions?.map((planOption) => {
-              const { planDefinition, label, type } = planOption
+              const { label, type, value } = planOption
               return (
-                <Option key={planDefinition.url} value={planDefinition.url}>
+                <Option key={value} value={value}>
                   {`${label} (${type})`}
                 </Option>
               )

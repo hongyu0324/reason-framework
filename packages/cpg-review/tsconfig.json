@@ -1,15 +1,18 @@
 {
   "compilerOptions": {
     "target": "es2020",
-    "lib": ["dom", "dom.iterable", "esnext"],
+    "lib": [
+      "dom",
+      "dom.iterable",
+      "esnext"
+    ],
     "allowJs": true,
     "skipLibCheck": true,
     "strict": true,
     "forceConsistentCasingInFileNames": true,
     "noEmit": true,
-    "esModuleInterop": true,
     "module": "esnext",
-    "moduleResolution": "node",
+    "moduleResolution": "bundler",
     "resolveJsonModule": true,
     "isolatedModules": true,
     "jsx": "preserve",
@@ -19,14 +22,25 @@
         "name": "next"
       }
     ],
-    "baseUrl": "./src/app/",
+    "ignoreDeprecations": "6.0",
     "paths": {
-      "@/types/*": ["types/*"],
-      "@/components/*": ["components/*"],
-      "@/styles/*": ["styles/*"],
-      "@/images/*": ["../public/images/*"],
-      "utils/*": ["utils/*"]
-    }
+      "@/types/*": [
+        "./src/app/types/*"
+      ],
+      "@/components/*": [
+        "./src/app/components/*"
+      ],
+      "@/styles/*": [
+        "./src/app/styles/*"
+      ],
+      "@/images/*": [
+        "./public/images/*"
+      ],
+      "utils/*": [
+        "./src/app/utils/*"
+      ]
+    },
+    "esModuleInterop": true
   },
   "include": [
     "next-env.d.ts",
@@ -35,5 +49,7 @@
     ".next/types/**/*.ts",
     "type/**/*.d.ts"
   ],
-  "exclude": ["node_modules"]
+  "exclude": [
+    "node_modules"
+  ]
 }

@@ -22,6 +22,9 @@ jest.mock('helpers', () => ({
     Parameters: jest.fn((v: any) => v?.resourceType === 'Parameters'),
     PlanDefinition: jest.fn(() => false),
     ActivityDefinition: jest.fn(() => false),
+    QuestionnaireResponse: jest.fn(
+      (v: any) => v?.resourceType === 'QuestionnaireResponse'
+    ),
   },
   isMarkdown: jest.fn(() => false),
   formatMarkdown: jest.fn((v: string) => v),
@@ -149,6 +152,224 @@ describe('FHIR Bundle Select replaces manual JSON entry', () => {
   })
 })
 
+describe('FHIR instance-level PlanDefinition $apply', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+    localStorage.clear()
+    localStorage.setItem(
+      'endpointsConfig',
+      JSON.stringify({
+        cpgEngineEndpoint:
+          'http://localhost:8080/fhir/PlanDefinition/{id}/$apply',
+        contentEndpoint: '',
+        txEndpoint: '',
+        dataEndpoint: 'http://localhost:8080/fhir',
+      })
+    )
+    mockGetAllPatients.mockReturnValue([])
+  })
+
+  it('submits the subject and renders a standard CarePlan response', async () => {
+    const originalFetch = global.fetch
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        request: {
+          resourceType: 'Parameters',
+          parameter: [{ name: 'subject', valueString: 'Patient/fhir-pt' }],
+        },
+        response: {
+          resourceType: 'CarePlan',
+          id: 'apply-result',
+          status: 'active',
+          intent: 'proposal',
+          subject: { reference: 'Patient/fhir-pt' },
+          activity: [
+            {
+              detail: {
+                status: 'not-started',
+                description: 'Schedule follow-up',
+              },
+            },
+          ],
+        },
+      }),
+    }) as typeof fetch
+
+    try {
+      renderForm()
+
+      await userEvent.click(screen.getByText('FHIR Data Endpoint'))
+      await userEvent.click(
+        screen.getByRole('button', { name: /select fhir patient/i })
+      )
+      await userEvent.click(screen.getByRole('button', { name: /^apply$/i }))
+
+      await waitFor(() => {
+        expect(global.fetch).toHaveBeenCalledWith(
+          '/api/apply',
+          expect.objectContaining({ method: 'POST' })
+        )
+        expect(screen.getByText('Applied!')).toBeInTheDocument()
+        expect(
+          screen.getByRole('heading', { name: 'Apply Results' })
+        ).toBeInTheDocument()
+        expect(screen.getByText('Schedule follow-up')).toBeInTheDocument()
+        expect(
+          screen.getByText('Request JSON').parentElement
+        ).not.toHaveAttribute('open')
+        expect(
+          screen.getByText('Response JSON').parentElement
+        ).not.toHaveAttribute('open')
+        const responseJson = screen.getByTestId('apply-response-json')
+        expect(responseJson.textContent).toContain('"resourceType": "CarePlan"')
+        expect(responseJson.textContent).not.toContain(
+          '"resourceType": "RequestGroup"'
+        )
+      })
+      await userEvent.click(screen.getByText('Request JSON'))
+      await userEvent.click(screen.getByText('Response JSON'))
+      expect(screen.getByText('Request JSON').parentElement).toHaveAttribute(
+        'open'
+      )
+      expect(screen.getByText('Response JSON').parentElement).toHaveAttribute(
+        'open'
+      )
+      expect(screen.getByTestId('apply-request-json').textContent).toContain(
+        '"valueString": "Patient/fhir-pt"'
+      )
+
+      const requestBody = JSON.parse(
+        (global.fetch as jest.Mock).mock.calls[0][1].body
+      )
+      expect(requestBody.cpgEngineEndpointPayload).toBe(
+        'http://localhost:8080/fhir/PlanDefinition/{id}/$apply'
+      )
+      expect(requestBody.subjectPayload).toBe('Patient/fhir-pt')
+      expect(requestBody.dataPayload).toBeUndefined()
+      expect(requestBody.includeRequestDetails).toBe(true)
+    } finally {
+      global.fetch = originalFetch
+    }
+  })
+
+  it('shows contained engine errors instead of presenting the response as applied', async () => {
+    const originalFetch = global.fetch
+    const diagnostic =
+      'Condition expression BPUncontrolled encountered exception: Values FHIR.dateTime and FHIR.dateTime are not comparable'
+    const setRequestsBundle = jest.fn()
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        request: { resourceType: 'Parameters', parameter: [] },
+        response: {
+          resourceType: 'Parameters',
+          parameter: [
+            {
+              name: 'return',
+              resource: {
+                resourceType: 'Bundle',
+                type: 'collection',
+                entry: [
+                  {
+                    resource: {
+                      resourceType: 'RequestGroup',
+                      id: 'result',
+                      status: 'active',
+                      intent: 'proposal',
+                      contained: [
+                        {
+                          resourceType: 'OperationOutcome',
+                          id: 'outcome',
+                          issue: [
+                            {
+                              severity: 'error',
+                              code: 'exception',
+                              diagnostics: diagnostic,
+                            },
+                          ],
+                        },
+                      ],
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      }),
+    }) as typeof fetch
+
+    try {
+      renderForm({ setRequestsBundle })
+      await userEvent.click(screen.getByText('FHIR Data Endpoint'))
+      await userEvent.click(
+        screen.getByRole('button', { name: /select fhir patient/i })
+      )
+      await userEvent.click(screen.getByRole('button', { name: /^apply$/i }))
+
+      await waitFor(() => {
+        expect(screen.getByText(/Engine diagnostics/)).toBeInTheDocument()
+        expect(screen.getByText(`error: ${diagnostic}`)).toBeInTheDocument()
+        expect(screen.queryByText('Applied!')).not.toBeInTheDocument()
+      })
+      expect(setRequestsBundle).toHaveBeenLastCalledWith(undefined)
+      expect(screen.getByTestId('apply-response-json').textContent).toContain(
+        '"resourceType": "Parameters"'
+      )
+    } finally {
+      global.fetch = originalFetch
+    }
+  })
+
+  it('keeps request and response available when the engine returns an HTTP error', async () => {
+    const originalFetch = global.fetch
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: false,
+      status: 400,
+      json: async () => ({
+        message: 'Error running $apply (HTTP 400).',
+        request: {
+          resourceType: 'Parameters',
+          parameter: [{ name: 'subject', valueString: 'Patient/fhir-pt' }],
+        },
+        response: {
+          resourceType: 'OperationOutcome',
+          issue: [{ severity: 'error', code: 'invalid' }],
+        },
+      }),
+    }) as typeof fetch
+
+    try {
+      renderForm()
+      await userEvent.click(screen.getByText('FHIR Data Endpoint'))
+      await userEvent.click(
+        screen.getByRole('button', { name: /select fhir patient/i })
+      )
+      await userEvent.click(screen.getByRole('button', { name: /^apply$/i }))
+
+      expect(
+        await screen.findByText('Error running $apply (HTTP 400).')
+      ).toBeInTheDocument()
+      expect(screen.queryByText('Applied!')).not.toBeInTheDocument()
+      expect(
+        screen.getByText('Request JSON').parentElement
+      ).not.toHaveAttribute('open')
+      expect(
+        screen.getByText('Response JSON').parentElement
+      ).not.toHaveAttribute('open')
+      await userEvent.click(screen.getByText('Response JSON'))
+      expect(screen.getByTestId('apply-response-json').textContent).toContain(
+        '"resourceType": "OperationOutcome"'
+      )
+    } finally {
+      global.fetch = originalFetch
+    }
+  })
+})
+
 // ── Task 7.5: select patient via FHIR tab → subject updated ──────────────────
 // FhirPatientSearchPanel is unit-tested separately; stub it here to keep the
 // integration test focused on subject propagation rather than search UX.
@@ -157,20 +378,26 @@ jest.mock('components/apply-form/FhirPatientSearchPanel', () => ({
   default: ({
     onPatientSelect,
   }: {
-    onPatientSelect: (subject: string, summary: any) => void
+    onPatientSelect: (
+      subject: { resourceType: string; id: string },
+      summary: any
+    ) => void
   }) => (
     <button
       type="button"
       onClick={() =>
-        onPatientSelect('Patient/fhir-pt', {
-          id: 'fhir-pt',
-          name: 'Alice Smith',
-          dob: '1992-09-01',
-          gender: 'female',
-          source: 'endpoint',
-          endpointUrl: 'http://localhost:8080/fhir',
-          addedAt: new Date().toISOString(),
-        })
+        onPatientSelect(
+          { resourceType: 'Patient', id: 'fhir-pt' },
+          {
+            id: 'fhir-pt',
+            name: 'Alice Smith',
+            dob: '1992-09-01',
+            gender: 'female',
+            source: 'endpoint',
+            endpointUrl: 'http://localhost:8080/fhir',
+            addedAt: new Date().toISOString(),
+          }
+        )
       }
     >
       Select FHIR Patient

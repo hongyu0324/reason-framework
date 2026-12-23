@@ -23,6 +23,7 @@ const catalogEntry: PackagePatientSummary = {
 describe('recentPatientsStore package persistence', () => {
   beforeEach(() => {
     localStorage.clear()
+    clearAll()
   })
 
   it('persists package patients under package key via addPatient', () => {
@@ -59,6 +60,7 @@ describe('recentPatientsStore package persistence', () => {
 
   it('stores catalog entries separately from recents', () => {
     setPackageCatalog([catalogEntry])
+    expect(localStorage.getItem('cpg-review:package-catalog')).toBeNull()
 
     // Catalog is accessible via getPackageCatalog
     const catalog = getPackageCatalog()

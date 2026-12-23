@@ -538,6 +538,63 @@
   }
 }
 
+.apply-result {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  border: 1px solid var(--neutral-300);
+  border-radius: 8px;
+  padding: 1rem;
+  background: var(--surface);
+}
+
+.apply-result h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.apply-result-resource-list,
+.apply-result-action-list {
+  margin: 0;
+  padding-left: 1.25rem;
+}
+
+.apply-result-resource-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.apply-result-resource-heading {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.apply-result-action-list {
+  margin-top: 0.4rem;
+}
+
+.apply-result-action-list p {
+  margin: 0.2rem 0 0;
+  white-space: pre-wrap;
+}
+
+.apply-result-json summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.apply-result-json pre {
+  max-height: 360px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  background: #fafafa;
+  border: 1px solid #f0f0f0;
+  border-radius: 6px;
+  padding: 0.75rem;
+}
+
 /* ── Endpoints configuration ── */
 
 .endpoints-config-collapse {

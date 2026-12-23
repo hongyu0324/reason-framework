@@ -21,6 +21,11 @@ import '@/styles/applyForm.css'
 import '@/styles/uploadSection.css'
 import { SidePanelView } from 'page'
 import BrowserResolver from 'resolver/browser'
+import { isInstanceLevelApplyEndpoint } from 'utils/fhirApplyEndpoint'
+import {
+  getApplyOutcomeIssues,
+  normalizeApplyResponse,
+} from 'utils/applyResponse'
 
 interface ApplyFormProps {
   resolver?: BrowserResolver | undefined
@@ -52,6 +57,12 @@ const ApplyForm = ({
   const [questionnaire, setQuestionnaire] = useState<
     fhir4.Questionnaire | undefined
   >()
+  const [applyResultBundle, setApplyResultBundle] = useState<
+    fhir4.Bundle | undefined
+  >()
+  const [applyRequestJson, setApplyRequestJson] = useState<unknown>()
+  const [applyResponseJson, setApplyResponseJson] = useState<unknown>()
+  const [applyFailure, setApplyFailure] = useState<string>()
   const [isApplied, setIsApplied] = useState(false)
   const [isApplying, setIsApplying] = useState(false)
   const [currentStep, setCurrentStep] = useState(0)
@@ -64,10 +75,23 @@ const ApplyForm = ({
     EndpointsConfig | undefined
   >()
   const [messageApi, messageContextHolder] = message.useMessage()
+  const applyIssues = useMemo(
+    () => (applyResultBundle ? getApplyOutcomeIssues(applyResultBundle) : []),
+    [applyResultBundle]
+  )
+  const hasApplyErrors =
+    applyFailure !== undefined ||
+    applyIssues.some(
+      (issue) => issue.severity === 'error' || issue.severity === 'fatal'
+    )
 
   const clearApplyOutputs = () => {
     setQuestionnaireResponseServer(undefined)
     setQuestionnaire(undefined)
+    setApplyResultBundle(undefined)
+    setApplyRequestJson(undefined)
+    setApplyResponseJson(undefined)
+    setApplyFailure(undefined)
     setRequestsBundle(undefined)
   }
 
@@ -136,11 +160,22 @@ const ApplyForm = ({
       contentEndpointPayload,
       txEndpointPayload,
     } = payload
-    if (dataPayload == undefined && !payload.dataEndpointPayload) {
+    const instanceLevelApply = isInstanceLevelApplyEndpoint(
+      cpgEngineEndpointPayload
+    )
+    if (instanceLevelApply && dataPayload != null) {
       messageApi.error(
-        'Either context data (FHIR JSON Bundle) or a data endpoint is required'
+        'Instance-level $apply reads patient data from the FHIR Server. Select the patient from FHIR Data Endpoint instead of using a Bundle.'
       )
       return false
+    }
+    if (dataPayload == undefined && !payload.dataEndpointPayload) {
+      if (!instanceLevelApply) {
+        messageApi.error(
+          'Either context data (FHIR JSON Bundle) or a data endpoint is required'
+        )
+        return false
+      }
     }
     if (dataPayload != null && !is.Bundle(dataPayload)) {
       messageApi.error('Context data is not a valid FHIR Bundle')
@@ -153,6 +188,15 @@ const ApplyForm = ({
     if (cpgEngineEndpointPayload == undefined) {
       messageApi.error('CPG Engine endpoint is required')
       return false
+    }
+    if (instanceLevelApply) {
+      if (!planDefinition.id) {
+        messageApi.error(
+          'The selected PlanDefinition needs an ID for instance-level $apply.'
+        )
+        return false
+      }
+      return isValidEndpointFormat(cpgEngineEndpointPayload)
     }
     if (contentEndpointPayload == undefined) {
       messageApi.error('Content endpoint is required')
@@ -250,34 +294,66 @@ const ApplyForm = ({
           headers: {
             'Content-Type': 'application/json',
           },
-          body: JSON.stringify(payload),
+          body: JSON.stringify({ ...payload, includeRequestDetails: true }),
         })
         const json = await response.json()
 
+        const hasDetails =
+          json != null &&
+          typeof json === 'object' &&
+          'request' in json &&
+          'response' in json
         if (!response.ok) {
-          throw new Error(
+          const errorMessage =
             getResponseMessage(json) ??
-              `Server error: Unable to run $apply (HTTP ${response.status})`
-          )
+            `Server error: Unable to run $apply (HTTP ${response.status})`
+          if (!hasDetails) throw new Error(errorMessage)
+          clearApplyOutputs()
+          setApplyRequestJson(json.request)
+          setApplyResponseJson(json.response)
+          setApplyFailure(errorMessage)
+          setIsApplied(false)
+          setContextReference(payload.subjectPayload)
+          setCurrentStep(2)
+          return
+        }
+        if (!hasDetails) {
+          throw new Error('Apply response is missing request details.')
         }
 
-        // Return will be a FHIR parameters resource with a Bundle or a Bundle
-        let bundle = json
-        if (is.Parameters(json)) {
-          bundle =
-            json.parameter?.find((p) => is.Bundle(p.resource))?.resource ?? json
+        let bundle: fhir4.Bundle
+        try {
+          bundle = normalizeApplyResponse(json.response, planDefinition)
+        } catch (error) {
+          clearApplyOutputs()
+          setApplyRequestJson(json.request)
+          setApplyResponseJson(json.response)
+          setApplyFailure(getErrorMessage(error))
+          setIsApplied(false)
+          setContextReference(payload.subjectPayload)
+          setCurrentStep(2)
+          return
         }
-        if (!is.Bundle(bundle)) {
-          throw new Error('Resource does not appear to be a FHIR bundle')
-        }
+        const hasErrors = getApplyOutcomeIssues(bundle).some(
+          (issue) => issue.severity === 'error' || issue.severity === 'fatal'
+        )
 
-        setRequestsBundle(bundle)
+        setApplyResultBundle(bundle)
+        setApplyRequestJson(json.request)
+        setApplyResponseJson(json.response)
+        setApplyFailure(undefined)
+        setRequestsBundle(hasErrors ? undefined : bundle)
+        setQuestionnaireResponseServer(undefined)
+        setQuestionnaire(undefined)
         // Find QuestionnaireResponse
         const questionnaireResponseEntry = bundle.entry?.find(
           (e: any) => e.resource?.resourceType === 'QuestionnaireResponse'
         )?.resource
         let skipQuestionnaire = true
-        if (is.QuestionnaireResponse(questionnaireResponseEntry)) {
+        if (
+          !hasErrors &&
+          is.QuestionnaireResponse(questionnaireResponseEntry)
+        ) {
           setQuestionnaireResponseServer(questionnaireResponseEntry)
           // Find Questionnaire
           const questionnaire =
@@ -291,10 +367,14 @@ const ApplyForm = ({
             skipQuestionnaire = false
           }
         }
-        setIsApplied(true)
+        setIsApplied(!hasErrors)
         setContextReference(payload.subjectPayload)
         setCurrentStep(
-          options?.fromQuestionnaire ? 2 : !skipQuestionnaire ? 1 : 2
+          hasErrors || options?.fromQuestionnaire
+            ? 2
+            : !skipQuestionnaire
+            ? 1
+            : 2
         )
       } catch (error) {
         clearApplyOutputs()
@@ -487,47 +567,140 @@ const ApplyForm = ({
     }
 
     return (
-      <Alert
-        className="success-alert"
-        message="Applied!"
-        description="Return to steps 1 or 2 or clear current patient context to return to plan definition"
-        type="success"
-        showIcon
-        action={
-          <div
-            style={{
-              display: 'flex',
-              gap: '0.5rem',
-              flexDirection: 'column',
-            }}
-          >
-            <button
-              className="button"
-              type="button"
-              onClick={() => {
-                setContextReference(undefined)
-                setSidePanelView(undefined)
+      <>
+        <Alert
+          className={hasApplyErrors ? undefined : 'success-alert'}
+          message={hasApplyErrors ? 'Apply failed' : 'Applied!'}
+          description={
+            applyFailure ??
+            (hasApplyErrors
+              ? 'The engine reported an error. The response may be incomplete and is not shown as an applied flow.'
+              : 'Return to steps 1 or 2 or clear current patient context to return to plan definition')
+          }
+          type={hasApplyErrors ? 'error' : 'success'}
+          showIcon
+          action={
+            <div
+              style={{
+                display: 'flex',
+                gap: '0.5rem',
+                flexDirection: 'column',
               }}
             >
-              Return to Plan Definition
-            </button>
-            <button
-              className="button-secondary button"
-              type="button"
-              onClick={() => setCurrentStep(0)}
-            >
-              Edit Context
-            </button>
-            <button
-              className="button-secondary button"
-              type="button"
-              onClick={() => setCurrentStep(1)}
-            >
-              Edit Questionnaire Response
-            </button>
-          </div>
-        }
-      />
+              <button
+                className="button"
+                type="button"
+                onClick={() => {
+                  setContextReference(undefined)
+                  setSidePanelView(undefined)
+                }}
+              >
+                Return to Plan Definition
+              </button>
+              <button
+                className="button-secondary button"
+                type="button"
+                onClick={() => setCurrentStep(0)}
+              >
+                Edit Context
+              </button>
+              {questionnaire && questionnaireResponseServer && (
+                <button
+                  className="button-secondary button"
+                  type="button"
+                  onClick={() => setCurrentStep(1)}
+                >
+                  Edit Questionnaire Response
+                </button>
+              )}
+            </div>
+          }
+        />
+        <section
+          className="apply-result"
+          aria-labelledby="apply-result-title"
+          data-testid="apply-result"
+        >
+          <h2 id="apply-result-title">Apply Results</h2>
+          {applyIssues.length > 0 && (
+            <Alert
+              type={hasApplyErrors ? 'error' : 'warning'}
+              showIcon
+              message="Engine diagnostics"
+              description={
+                <ul>
+                  {applyIssues.map((issue, index) => (
+                    <li key={index}>
+                      {issue.severity}:{' '}
+                      {issue.diagnostics ?? issue.details?.text ?? issue.code}
+                    </li>
+                  ))}
+                </ul>
+              }
+            />
+          )}
+          {applyResultBundle?.entry?.some((entry) => entry.resource) ? (
+            <ul className="apply-result-resource-list">
+              {applyResultBundle.entry.map((entry, index) => {
+                const resource = entry.resource
+                if (!resource) return null
+                const status =
+                  'status' in resource && typeof resource.status === 'string'
+                    ? resource.status
+                    : undefined
+
+                return (
+                  <li
+                    className="apply-result-resource"
+                    key={`${resource.resourceType}-${resource.id ?? index}`}
+                  >
+                    <div className="apply-result-resource-heading">
+                      <strong>
+                        {resource.resourceType}
+                        {resource.id ? `/${resource.id}` : ''}
+                      </strong>
+                      {status && <span>Status: {status}</span>}
+                    </div>
+                    {resource.resourceType === 'RequestGroup' &&
+                      resource.action?.length && (
+                        <ul className="apply-result-action-list">
+                          {resource.action.map((action, actionIndex) => (
+                            <li key={action.id ?? actionIndex}>
+                              {action.title ??
+                                action.description ??
+                                `Action ${actionIndex + 1}`}
+                              {action.title && action.description && (
+                                <p>{action.description}</p>
+                              )}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                  </li>
+                )
+              })}
+            </ul>
+          ) : (
+            <p>No normalized FHIR resources to display.</p>
+          )}
+          {applyRequestJson !== undefined && (
+            <details className="apply-result-json">
+              <summary>Request JSON</summary>
+              <pre data-testid="apply-request-json">
+                {JSON.stringify(applyRequestJson, null, 2)}
+              </pre>
+            </details>
+          )}
+          {applyResponseJson !== undefined && (
+            <details className="apply-result-json">
+              <summary>Response JSON</summary>
+              <pre data-testid="apply-response-json">
+                {JSON.stringify(applyResponseJson, null, 2)}
+              </pre>
+            </details>
+          )}
+        </section>
+      </>
     )
   }
 
@@ -549,7 +722,7 @@ const ApplyForm = ({
           { title: 'Context', disabled: isApplying },
           { title: 'Questionnaire', disabled: isApplying || !isApplied },
           {
-            title: 'Applied',
+            title: hasApplyErrors ? 'Apply failed' : 'Applied',
             disabled: true,
           },
         ]}
