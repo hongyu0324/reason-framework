@@ -83,11 +83,12 @@ Docker 方式需要 Docker 與可執行 Bash 的環境。若使用者、瀏覽�
 | 欄位                     | 用途                                                               | 預設值                                                |
 | ------------------------ | ------------------------------------------------------------------ | ----------------------------------------------------- |
 | **Data Endpoint**        | 搜尋病人；作為 `$apply` 的病人資料端點。使用病人 Bundle 時可留空。 | `http://localhost:8080/fhir`                          |
+| **Apply Version**        | instance-level 操作使用 R4 或 R5；不會改變 type-level 或自訂操作網址。 | `R4`                                                  |
 | **CPG Engine Endpoint**  | 執行 PlanDefinition `$apply` 的完整操作網址。                      | `http://localhost:8080/fhir/PlanDefinition/$r5.apply` |
 | **Content Endpoint**     | 供引擎解析內容資源。                                               | `http://localhost:8080/fhir`                          |
 | **Terminology Endpoint** | 供引擎進行術語查詢，例如值集展開與代碼驗證。                       | `http://localhost:8080/fhir`                          |
 
-預設值只是範例，不代表服務已啟動。使用既有 type-level 或自訂引擎時，請提供該引擎要求的 Content、Terminology，以及 Bundle 或 Data Endpoint。使用下方的 FHIR R4 instance-level `$apply` 時，FHIR Server 會依 subject 取得資料，並使用伺服器端設定的內容與術語來源。
+預設值只是範例，不代表服務已啟動。CPG Engine Endpoint 的預設網址是 type-level；因此即使 **Apply Version** 預設為 R4，也不會改動該網址。使用既有 type-level 或自訂引擎時，請提供該引擎要求的 Content、Terminology，以及 Bundle 或 Data Endpoint。使用下方的 FHIR R4 instance-level `$apply` 時，FHIR Server 會依 subject 取得資料，並使用伺服器端設定的內容與術語來源。
 
 ### 使用 FHIR Server 作為 CPG Engine
 
@@ -103,7 +104,7 @@ Docker 方式需要 Docker 與可執行 Bash 的環境。若使用者、瀏覽�
 | **Content Endpoint**     | 標準 instance-level 操作不會接收此欄位；引擎伺服器需自行設定內容資源來源。                                              |
 | **Terminology Endpoint** | 標準 instance-level 操作不會接收此欄位；引擎伺服器需自行設定術語服務。                                                  |
 
-Instance-level 操作會以 FHIR `Parameters` 傳送 subject，不會傳送 PlanDefinition 資源、病人 Bundle，或 Data／Content／Terminology Endpoint 參數；伺服器必須能以該 PlanDefinition ID 及 subject 執行操作。若 PlanDefinition 來自本機套件，請確認相同 ID 的資源已存在於引擎伺服器。此模式不能使用套件內的病人 Bundle，請選擇可由引擎伺服器解析的病人。標準 FHIR R4 操作回傳 CarePlan，CPG Review 會將其活動呈現在流程圖；若 CarePlan 內含 RequestGroup，也會使用該資源顯示結果。若伺服器使用 type-level `$apply` 或自訂參數／回應格式，請依伺服器文件設定；不含 `{id}` 的網址會沿用既有 type-level 請求格式。
+Instance-level 網址範本必須在 `PlanDefinition/` 與 `$apply` 操作之間包含獨立的 `{id}` 路徑段，例如 `PlanDefinition/{id}/$apply`；送出時會以所選 PlanDefinition 的 `id` 取代它，若資源沒有 `id` 或範本格式不正確，操作會失敗。Instance-level 操作會以 FHIR `Parameters` 傳送 subject，不會傳送 PlanDefinition 資源、病人 Bundle，或 Data／Content／Terminology Endpoint 參數；伺服器必須能以該 PlanDefinition ID 及 subject 執行操作。若 PlanDefinition 來自本機套件，請確認相同 ID 的資源已存在於引擎伺服器。此模式不能使用套件內的病人 Bundle，請選擇可由引擎伺服器解析的病人。標準 FHIR R4 操作回傳 CarePlan，CPG Review 會將其活動呈現在流程圖；若 CarePlan 內含 RequestGroup，也會使用該資源顯示結果。若伺服器使用 type-level `$apply` 或自訂參數／回應格式，請依伺服器文件設定；不含 `{id}` 的網址會沿用既有 type-level 請求格式。
 
 版本選擇僅切換 instance-level `$apply` 與 `$r5.apply` 操作名稱，其他自訂操作及 type-level 網址不受影響；不會轉換伺服器或資源的 FHIR 版本。`$r5.apply` 必須由目標伺服器提供，且不是所有伺服器的標準 R5 操作路徑。工具目前以 R4 資源處理流程圖，尚未支援將原生 R5 RequestOrchestration 繪製為流程圖；可查看原始 Response JSON。設定會保存在瀏覽器；舊的 instance-level `$r5.apply` 設定會預選 R5。
 
