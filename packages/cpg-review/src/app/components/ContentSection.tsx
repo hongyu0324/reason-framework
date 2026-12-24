@@ -12,18 +12,20 @@ const FlowDisplay = dynamic(() => import('./flow-display/FlowDisplay'), {
   ssr: false,
   loading: () => <LoadIndicator />,
 })
-import { SidePanelView } from 'page'
-import { NodeContent } from '@/types/NodeProps'
-import BrowserResolver from 'resolver/browser'
+import { SidePanelView } from '../page'
+import BrowserResolver from '../resolver/browser'
 import { useEffect, useState } from 'react'
-import '@/styles/contentSection.css'
+// @ts-ignore: Next.js provides the global declaration for CSS side-effect imports
+import '../styles/contentSection.css'
+
+type NarrativeContent = React.ComponentProps<typeof NarrativeRouter>['narrativeContent']
 
 interface ContentSectionProps {
   resolver: BrowserResolver | undefined
   planDefinition: fhir4.PlanDefinition | undefined
-  narrativeContent: NodeContent | undefined
+  narrativeContent: NarrativeContent
   setNarrativeContent: React.Dispatch<
-    React.SetStateAction<NodeContent | undefined>
+    React.SetStateAction<NarrativeContent>
   >
   setSelectedNode: React.Dispatch<React.SetStateAction<string | undefined>>
   setSidePanelView: React.Dispatch<React.SetStateAction<SidePanelView>>

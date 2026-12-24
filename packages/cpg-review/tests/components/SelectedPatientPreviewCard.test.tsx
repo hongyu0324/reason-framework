@@ -1,7 +1,9 @@
+// cspell:ignore atorvastatin fhir4
+
 import React from 'react'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import SelectedPatientPreviewCard from 'components/apply-form/SelectedPatientPreviewCard'
+import SelectedPatientPreviewCard from '@/components/apply-form/SelectedPatientPreviewCard'
 import { PatientSummary } from 'utils/recentPatientsStore'
 
 const BUNDLE = {

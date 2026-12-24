@@ -13,12 +13,12 @@ import ReactFlow, {
 import Flow from '../../graph/Flow'
 import ContentNode from './ContentNode'
 import { FullscreenOutlined, FullscreenExitOutlined } from '@ant-design/icons'
-import BrowserResolver from 'resolver/browser'
+import BrowserResolver from '../../resolver/browser'
 import StartNode from './StartNode'
 import { NodeContent } from '../../types/NodeProps'
 import ApplicabilityNode from './ApplicabilityNode'
 import { Button } from 'antd'
-import { SidePanelView } from 'page'
+import { SidePanelView } from '../../page'
 
 interface FlowDisplayProps {
   resolver: BrowserResolver

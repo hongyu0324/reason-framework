@@ -14,8 +14,8 @@ import { InboxOutlined, LoadingOutlined } from '@ant-design/icons'
 import type { RcFile, UploadFile } from 'antd/es/upload'
 import Link from 'next/link'
 import { debounce } from 'lodash'
-import { formatTitle, is, notEmpty, resolveCanonical } from 'helpers'
-import BrowserResolver from 'resolver/browser'
+import { formatTitle, is, notEmpty, resolveCanonical } from '../helpers'
+import BrowserResolver from '../resolver/browser'
 import {
   extractBundlesFromResolver,
   indexPackageBundles,
@@ -23,6 +23,7 @@ import {
 import { clearAll } from 'utils/recentPatientsStore'
 import { clearPackage, savePackage } from 'utils/packageStorage'
 import { fetchPlanDefinitionsFromFhirServer } from 'utils/fhirServerPlanDefinitions'
+// @ts-ignore: Next.js provides the global declaration for CSS side-effect imports
 import '@/styles/uploadSection.css'
 
 const CPG_PATHWAY_DEF =

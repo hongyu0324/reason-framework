@@ -1,11 +1,7 @@
 {
   "compilerOptions": {
     "target": "es2020",
-    "lib": [
-      "dom",
-      "dom.iterable",
-      "esnext"
-    ],
+    "lib": ["dom", "dom.iterable", "esnext"],
     "allowJs": true,
     "skipLibCheck": true,
     "strict": true,
@@ -22,23 +18,17 @@
         "name": "next"
       }
     ],
-    "ignoreDeprecations": "6.0",
     "paths": {
-      "@/types/*": [
-        "./src/app/types/*"
-      ],
-      "@/components/*": [
-        "./src/app/components/*"
-      ],
-      "@/styles/*": [
-        "./src/app/styles/*"
-      ],
-      "@/images/*": [
-        "./public/images/*"
-      ],
-      "utils/*": [
-        "./src/app/utils/*"
-      ]
+      "@/types/*": ["./src/app/types/*"],
+      "@/components/*": ["./src/app/components/*"],
+      "@/styles/*": ["./src/app/styles/*"],
+      "@/images/*": ["./public/images/*"],
+      "components/*": ["./src/app/components/*"],
+      "helpers": ["./src/app/helpers"],
+      "llm/*": ["./src/app/llm/*"],
+      "resolver/*": ["./src/app/resolver/*"],
+      "page": ["./src/app/page"],
+      "utils/*": ["./src/app/utils/*"]
     },
     "esModuleInterop": true
   },
@@ -49,7 +39,5 @@
     ".next/types/**/*.ts",
     "type/**/*.d.ts"
   ],
-  "exclude": [
-    "node_modules"
-  ]
+  "exclude": ["node_modules"]
 }

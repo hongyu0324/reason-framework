@@ -2,15 +2,15 @@
 
 import { Segmented, Tooltip, Typography } from 'antd'
 import { useEffect, useState } from 'react'
-import FhirPatientSearchPanel from 'components/apply-form/FhirPatientSearchPanel'
-import PatientSelectionPanel from 'components/apply-form/PatientSelectionPanel'
+import FhirPatientSearchPanel from './FhirPatientSearchPanel'
+import PatientSelectionPanel from './PatientSelectionPanel'
 import {
   getAllPatients,
   getPackageCatalog,
   PatientSummary,
 } from 'utils/recentPatientsStore'
 import { ResourceIdentifier } from 'utils/fhirContextDeriver'
-import BrowserResolver from 'resolver/browser'
+import BrowserResolver from '../../resolver/browser'
 
 const { Text } = Typography
 

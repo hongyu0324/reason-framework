@@ -3,7 +3,7 @@ import { render, screen, waitFor, act } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import EndpointsConfiguration, {
   EndpointsConfigurationHandle,
-} from 'components/apply-form/EndpointsConfiguration'
+} from '@/components/apply-form/EndpointsConfiguration'
 
 const DEFAULTS = {
   cpgEngineEndpoint: 'http://localhost:8080/fhir/PlanDefinition/$r5.apply',
@@ -135,6 +135,36 @@ describe('EndpointsConfiguration', () => {
 
     const stored = JSON.parse(localStorage.getItem('endpointsConfig')!)
     expect(stored.dataEndpoint).toBe('http://updated/fhir')
+  })
+
+  it('persists and restores the selected Apply version', async () => {
+    const view = render(<EndpointsConfiguration {...makeProps()} />)
+    await userEvent.click(getConfigHeaderButton())
+    const version = screen.getByLabelText('Apply Version')
+    expect(version).toHaveValue('R4')
+    await userEvent.selectOptions(version, 'R5')
+    expect(
+      JSON.parse(localStorage.getItem('endpointsConfig')!).applyVersion
+    ).toBe('R5')
+    view.unmount()
+
+    render(<EndpointsConfiguration {...makeProps()} />)
+    await userEvent.click(getConfigHeaderButton())
+    expect(screen.getByLabelText('Apply Version')).toHaveValue('R5')
+  })
+
+  it('preserves the operation of an existing R5 instance endpoint', async () => {
+    localStorage.setItem(
+      'endpointsConfig',
+      JSON.stringify({
+        ...DEFAULTS,
+        cpgEngineEndpoint:
+          'http://example.test/fhir/PlanDefinition/{id}/$r5.apply',
+      })
+    )
+    render(<EndpointsConfiguration {...makeProps()} />)
+    await userEvent.click(getConfigHeaderButton())
+    expect(screen.getByLabelText('Apply Version')).toHaveValue('R5')
   })
 
   // 5.8 – default values when no localStorage entry

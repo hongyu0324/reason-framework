@@ -12,11 +12,11 @@ import {
 import { Modal, Typography } from 'antd'
 import type { ReactNode } from 'react'
 import { useState } from 'react'
-import { formatProperty, notEmpty } from 'helpers'
+import { formatProperty, notEmpty } from '../../helpers'
 import {
   PatientSummary,
   makeBundlePatientSummary,
-} from 'utils/recentPatientsStore'
+} from '../../utils/recentPatientsStore'
 import {
   deriveContext,
   formatAddress,
@@ -24,7 +24,7 @@ import {
   parseBundle,
   parseRawJson,
   ResourceIdentifier,
-} from 'utils/fhirContextDeriver'
+} from '../../utils/fhirContextDeriver'
 
 const { Text } = Typography
 

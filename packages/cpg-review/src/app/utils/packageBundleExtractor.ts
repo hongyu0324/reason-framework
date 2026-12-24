@@ -1,4 +1,4 @@
-import BrowserResolver from 'resolver/browser'
+import BrowserResolver from '../resolver/browser'
 import {
   renderPatientName,
   setPackageCatalog,

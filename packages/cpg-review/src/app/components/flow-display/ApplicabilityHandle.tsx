@@ -1,5 +1,6 @@
 import { Handle, Position } from 'reactflow'
-import '@/styles/node.css'
+// @ts-ignore: Next.js provides the global declaration for CSS side-effect imports
+import '../../styles/node.css'
 
 type TargetHandleProps = {}
 

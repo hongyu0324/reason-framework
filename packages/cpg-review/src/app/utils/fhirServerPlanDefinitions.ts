@@ -1,6 +1,6 @@
-import BrowserResolver from 'resolver/browser'
+import BrowserResolver from '../resolver/browser'
 import { fhirClient } from 'utils/fhirClient'
-import { is } from 'helpers'
+import { is } from '../helpers'
 
 export interface FhirServerPlanDefinitions {
   resolver: BrowserResolver

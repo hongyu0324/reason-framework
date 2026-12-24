@@ -8,10 +8,10 @@ import {
   within,
 } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import ApplyForm from 'components/apply-form/ApplyForm'
+import ApplyForm from '../../src/app/components/apply-form/ApplyForm'
 
 // Mock next/navigation and heavy child components to keep tests fast
-jest.mock('components/apply-form/QuestionnaireRenderer', () => ({
+jest.mock('../../src/app/components/apply-form/QuestionnaireRenderer', () => ({
   __esModule: true,
   default: () => <div>QuestionnaireRenderer</div>,
 }))
@@ -200,6 +200,10 @@ describe('FHIR instance-level PlanDefinition $apply', () => {
     try {
       renderForm()
 
+      await userEvent.selectOptions(
+        screen.getByLabelText('Apply Version'),
+        'R5'
+      )
       await userEvent.click(screen.getByText('FHIR Data Endpoint'))
       await userEvent.click(
         screen.getByRole('button', { name: /select fhir patient/i })
@@ -247,6 +251,7 @@ describe('FHIR instance-level PlanDefinition $apply', () => {
         'http://localhost:8080/fhir/PlanDefinition/{id}/$apply'
       )
       expect(requestBody.subjectPayload).toBe('Patient/fhir-pt')
+      expect(requestBody.applyVersion).toBe('R5')
       expect(requestBody.dataPayload).toBeUndefined()
       expect(requestBody.includeRequestDetails).toBe(true)
     } finally {

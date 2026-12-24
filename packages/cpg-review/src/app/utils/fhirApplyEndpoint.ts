@@ -3,6 +3,8 @@ export interface ResolvedApplyEndpoint {
   instanceLevel: boolean
 }
 
+export type ApplyVersion = 'R4' | 'R5'
+
 function getPlanDefinitionIdSegment(endpointUrl: string) {
   const parsedUrl = new URL(endpointUrl)
   const segments = parsedUrl.pathname.split('/')
@@ -52,8 +54,16 @@ export function isInstanceLevelApplyEndpoint(
 
 export function resolveApplyEndpoint(
   endpointUrl: string,
-  planDefinitionId: string | undefined
+  planDefinitionId: string | undefined,
+  applyVersion?: ApplyVersion
 ): ResolvedApplyEndpoint {
+  if (
+    applyVersion !== undefined &&
+    applyVersion !== 'R4' &&
+    applyVersion !== 'R5'
+  ) {
+    throw new Error('Apply version must be R4 or R5.')
+  }
   const template = getPlanDefinitionIdSegment(endpointUrl)
   if (!template) return { url: endpointUrl, instanceLevel: false }
   if (!planDefinitionId) {
@@ -63,6 +73,13 @@ export function resolveApplyEndpoint(
   }
 
   template.segments[template.idIndex] = encodeURIComponent(planDefinitionId)
+  if (applyVersion !== undefined) {
+    const operationIndex = template.idIndex + 1
+    if (['$apply', '$r5.apply'].includes(template.segments[operationIndex])) {
+      template.segments[operationIndex] =
+        applyVersion === 'R4' ? '$apply' : '$r5.apply'
+    }
+  }
   template.parsedUrl.pathname = template.segments.join('/')
   return { url: template.parsedUrl.toString(), instanceLevel: true }
 }

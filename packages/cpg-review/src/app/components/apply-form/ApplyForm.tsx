@@ -1,27 +1,65 @@
+// @ts-ignore -- Next.js/type configuration provides side-effect CSS import support.
 import '@/styles/narrativeDisplay.css'
 import { Alert, Form, message, Steps } from 'antd'
-import { ApplyPayload } from 'api/apply/route'
-import { is } from 'helpers'
+
+const isBundle = (value: unknown): value is fhir4.Bundle =>
+  typeof value === 'object' &&
+  value !== null &&
+  'resourceType' in value &&
+  value.resourceType === 'Bundle'
+
+const isQuestionnaireResponse = (
+  value: unknown
+): value is fhir4.QuestionnaireResponse =>
+  typeof value === 'object' &&
+  value !== null &&
+  'resourceType' in value &&
+  value.resourceType === 'QuestionnaireResponse'
+
+const isQuestionnaire = (
+  value: unknown
+): value is fhir4.Questionnaire =>
+  typeof value === 'object' &&
+  value !== null &&
+  'resourceType' in value &&
+  value.resourceType === 'Questionnaire'
+
+interface ApplyPayload {
+  dataPayload?: unknown
+  subjectPayload?: string
+  cpgEngineEndpointPayload?: string
+  contentEndpointPayload?: string
+  txEndpointPayload?: string
+  dataEndpointPayload?: string
+  planDefinition?: fhir4.PlanDefinition
+  questionnaire?: fhir4.Questionnaire
+  applyVersion?: ApplyVersion
+}
 import { useEffect, useMemo, useRef, useState } from 'react'
 import QuestionnaireRenderer from './QuestionnaireRenderer'
 import ApplyButton from './ApplyButton'
-import PatientLoadModeSwitcher from 'components/apply-form/PatientLoadModeSwitcher'
-import SelectedPatientPreviewCard from 'components/apply-form/SelectedPatientPreviewCard'
+import PatientLoadModeSwitcher from './PatientLoadModeSwitcher'
+import SelectedPatientPreviewCard from './SelectedPatientPreviewCard'
 import EndpointsConfiguration, {
   EndpointsConfig,
   EndpointsConfigurationHandle,
-} from 'components/apply-form/EndpointsConfiguration'
+} from './EndpointsConfiguration'
 import {
   addPatient,
   makeBundlePatientSummary,
   PatientSummary,
 } from 'utils/recentPatientsStore'
 import { ResourceIdentifier } from 'utils/fhirContextDeriver'
+// @ts-ignore -- Next.js/type configuration provides side-effect CSS import support.
 import '@/styles/applyForm.css'
+// @ts-ignore -- Next.js/type configuration provides side-effect CSS import support.
 import '@/styles/uploadSection.css'
-import { SidePanelView } from 'page'
-import BrowserResolver from 'resolver/browser'
-import { isInstanceLevelApplyEndpoint } from 'utils/fhirApplyEndpoint'
+import type { SidePanelView } from '../../page'
+import BrowserResolver from '../../resolver/browser'
+import {
+  ApplyVersion,
+  isInstanceLevelApplyEndpoint,
+} from 'utils/fhirApplyEndpoint'
 import {
   getApplyOutcomeIssues,
   normalizeApplyResponse,
@@ -177,7 +215,7 @@ const ApplyForm = ({
         return false
       }
     }
-    if (dataPayload != null && !is.Bundle(dataPayload)) {
+    if (dataPayload != null && !isBundle(dataPayload)) {
       messageApi.error('Context data is not a valid FHIR Bundle')
       return false
     }
@@ -352,17 +390,17 @@ const ApplyForm = ({
         let skipQuestionnaire = true
         if (
           !hasErrors &&
-          is.QuestionnaireResponse(questionnaireResponseEntry)
+          isQuestionnaireResponse(questionnaireResponseEntry)
         ) {
           setQuestionnaireResponseServer(questionnaireResponseEntry)
           // Find Questionnaire
           const questionnaire =
             questionnaireResponseEntry?.contained?.find((resource) =>
-              is.Questionnaire(resource)
+              isQuestionnaire(resource)
             ) ??
-            bundle.entry?.find((e: any) => is.Questionnaire(e.resource))
+            bundle.entry?.find((e: any) => isQuestionnaire(e.resource))
               ?.resource
-          if (is.Questionnaire(questionnaire)) {
+          if (isQuestionnaire(questionnaire)) {
             setQuestionnaire(questionnaire)
             skipQuestionnaire = false
           }
@@ -404,6 +442,7 @@ const ApplyForm = ({
       dataPayload: dataPayloadParsed,
       subjectPayload,
       cpgEngineEndpointPayload: endpointsConfig?.cpgEngineEndpoint.trim(),
+      applyVersion: endpointsConfig?.applyVersion,
       contentEndpointPayload: endpointsConfig?.contentEndpoint.trim(),
       txEndpointPayload: endpointsConfig?.txEndpoint.trim(),
       dataEndpointPayload: endpointsConfig?.dataEndpoint.trim(),
@@ -448,7 +487,7 @@ const ApplyForm = ({
     const dataPayloadParsed = parseDataPayload(dataPayload)
     // Use the existing bundle when available; fall back to a minimal collection
     // bundle when only a data endpoint was configured (endpoint-only mode).
-    const baseBundle: fhir4.Bundle = is.Bundle(dataPayloadParsed)
+    const baseBundle: fhir4.Bundle = isBundle(dataPayloadParsed)
       ? dataPayloadParsed
       : { resourceType: 'Bundle', type: 'collection', entry: [] }
 
@@ -490,6 +529,7 @@ const ApplyForm = ({
         : undefined,
       cpgEngineEndpointPayload:
         capturedEndpointsConfig?.cpgEngineEndpoint.trim(),
+      applyVersion: capturedEndpointsConfig?.applyVersion,
       contentEndpointPayload: capturedEndpointsConfig?.contentEndpoint.trim(),
       txEndpointPayload: capturedEndpointsConfig?.txEndpoint.trim(),
       dataEndpointPayload: capturedEndpointsConfig?.dataEndpoint.trim(),

@@ -12,7 +12,7 @@ import {
   PatientSummary,
 } from 'utils/recentPatientsStore'
 import { ResourceIdentifier } from 'utils/fhirContextDeriver'
-import BrowserResolver from 'resolver/browser'
+import BrowserResolver from '../../resolver/browser'
 
 const { Text } = Typography
 

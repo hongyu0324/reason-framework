@@ -1,7 +1,7 @@
 import React from 'react'
 import { render, screen, waitFor, act } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import FhirPatientSearchPanel from 'components/apply-form/FhirPatientSearchPanel'
+import FhirPatientSearchPanel from '../../src/app/components/apply-form/FhirPatientSearchPanel'
 
 // ── Lightweight antd Select mock ──────────────────────────────────────────────
 // Real antd Select uses Popper / createPortal which breaks in jsdom. This stub

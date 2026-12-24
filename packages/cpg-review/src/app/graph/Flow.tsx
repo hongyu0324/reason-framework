@@ -53,6 +53,24 @@ class Flow implements FlowShape {
     this.edges ? this.edges.push(edge) : (this.edges = [edge])
   }
 
+  private markCircularReference(node: Node) {
+    node.data.label = `${
+      node.data.label ?? 'Action'
+    } (circular reference; expansion stopped)`
+    node.data.handle = ['target']
+    console.warn('Circular reference detected while building the flow.')
+  }
+
+  private hasPlanAncestor(
+    ancestors: fhir4.PlanDefinition[],
+    plan: fhir4.PlanDefinition
+  ) {
+    return ancestors.some(
+      (ancestor) =>
+        ancestor === plan || (ancestor.url != null && ancestor.url === plan.url)
+    )
+  }
+
   private createEndNode(
     resource: fhir4.ActivityDefinition | fhir4.Questionnaire | RequestResource,
     inactive: boolean
@@ -215,7 +233,11 @@ class Flow implements FlowShape {
       | undefined,
     requestBundle?: fhir4.Bundle | undefined,
     rqActionHashMap?: Map<string, RequestGroupAction>,
-    parentPath: string[] = []
+    parentPath: string[] = [],
+    planAncestors: fhir4.PlanDefinition[] = [planDefinition],
+    requestGroupAncestors: fhir4.RequestGroup[] = is.RequestGroup(requestGroup)
+      ? [requestGroup]
+      : []
   ) {
     actions?.map((action) => {
       // Generate hash for current PD action
@@ -288,16 +310,22 @@ class Flow implements FlowShape {
         ) as fhir4.PlanDefinition | fhir4.ActivityDefinition | undefined
         /** Process definition canonical = plan definition */
         if (is.PlanDefinition(definition) && definition.action != null) {
-          this.processActionNodes(
-            definition,
-            definition.action,
-            node,
-            requestGroup,
-            selectionBehavior,
-            requestBundle,
-            rqActionHashMap,
-            currentPath
-          )
+          if (this.hasPlanAncestor(planAncestors, definition)) {
+            this.markCircularReference(node)
+          } else {
+            this.processActionNodes(
+              definition,
+              definition.action,
+              node,
+              requestGroup,
+              selectionBehavior,
+              requestBundle,
+              rqActionHashMap,
+              currentPath,
+              [...planAncestors, definition],
+              requestGroupAncestors
+            )
+          }
           /** Process definition canonical = activity definition or questionnaire */
         } else if (
           is.ActivityDefinition(definition) ||
@@ -336,18 +364,23 @@ class Flow implements FlowShape {
           is.PlanDefinition(targetPlan) &&
           targetPlan.action != null
         ) {
-          // Build new hash map for nested RequestGroup
-          const nestedRQHashMap = buildActionHashMap(requestTarget.action)
-          this.processActionNodes(
-            targetPlan,
-            targetPlan.action,
-            node,
-            requestTarget,
-            selectionBehavior,
-            requestBundle,
-            nestedRQHashMap,
-            [] // Reset path for nested request group
-          )
+          if (requestGroupAncestors.includes(requestTarget)) {
+            this.markCircularReference(node)
+          } else {
+            const nestedRQHashMap = buildActionHashMap(requestTarget.action)
+            this.processActionNodes(
+              targetPlan,
+              targetPlan.action,
+              node,
+              requestTarget,
+              selectionBehavior,
+              requestBundle,
+              nestedRQHashMap,
+              [],
+              [...planAncestors, targetPlan],
+              [...requestGroupAncestors, requestTarget]
+            )
+          }
         } else if (is.RequestResource(requestTarget)) {
           let endNode = this.nodes?.find((n) => n.id === id)
           if (endNode == null) {
@@ -371,7 +404,9 @@ class Flow implements FlowShape {
           selectionBehavior,
           requestBundle,
           rqActionHashMap,
-          currentPath
+          currentPath,
+          planAncestors,
+          requestGroupAncestors
         )
       } else {
         /** Where there are no child nodes, the final node should be of type 'target'  */
@@ -402,7 +437,8 @@ class Flow implements FlowShape {
     actions: fhir4.RequestGroupAction[],
     parent: Node,
     requestBundle: fhir4.Bundle,
-    parentSelection?: fhir4.RequestGroupAction['selectionBehavior']
+    parentSelection?: fhir4.RequestGroupAction['selectionBehavior'],
+    requestGroupAncestors: fhir4.RequestGroup[] = [requestGroup]
   ) {
     actions?.forEach((action) => {
       const { title, id, condition, selectionBehavior } = action
@@ -443,7 +479,8 @@ class Flow implements FlowShape {
           action.action as fhir4.RequestGroupAction[],
           node,
           requestBundle,
-          selectionBehavior
+          selectionBehavior,
+          requestGroupAncestors
         )
       } else if (action.resource?.reference) {
         // Resource reference - could be nested RequestGroup or end resource
@@ -454,14 +491,18 @@ class Flow implements FlowShape {
         )?.resource
 
         if (is.RequestGroup(referencedResource) && referencedResource.action) {
-          // Nested RequestGroup - process its actions
-          this.processRQActionsOnly(
-            referencedResource,
-            referencedResource.action,
-            node,
-            requestBundle,
-            selectionBehavior
-          )
+          if (requestGroupAncestors.includes(referencedResource)) {
+            this.markCircularReference(node)
+          } else {
+            this.processRQActionsOnly(
+              referencedResource,
+              referencedResource.action,
+              node,
+              requestBundle,
+              selectionBehavior,
+              [...requestGroupAncestors, referencedResource]
+            )
+          }
         } else if (is.RequestResource(referencedResource)) {
           // End resource (MedicationRequest, ServiceRequest, etc.)
           let endNode = this.nodes?.find((n) => n.id === resourceId)

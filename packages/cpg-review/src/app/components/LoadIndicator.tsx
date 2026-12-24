@@ -1,7 +1,8 @@
 import React from 'react'
 import { LoadingOutlined } from '@ant-design/icons'
 import { Spin } from 'antd'
-import '@/styles/loadIndicator.css'
+// @ts-ignore - CSS imports are handled by the Next.js bundler
+import '../styles/loadIndicator.css'
 
 const LoadIndicator = () => (
   <div className="load-container">

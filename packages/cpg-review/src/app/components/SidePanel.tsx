@@ -1,6 +1,6 @@
 import { Panel, PanelResizeHandle } from 'react-resizable-panels'
 import { CloseOutlined } from '@ant-design/icons'
-import { SidePanelView } from 'page'
+import { SidePanelView } from '../page'
 
 interface SidePanelProps {
   children: React.ReactNode

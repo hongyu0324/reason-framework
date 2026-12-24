@@ -1,6 +1,6 @@
-import { formatTitle } from 'helpers'
+import { formatTitle } from '../helpers'
 import { UserOutlined, CloseOutlined } from '@ant-design/icons'
-import { SidePanelView } from 'page'
+import { SidePanelView } from '../page'
 
 interface ContentHeaderProps {
   planDefinition: fhir4.PlanDefinition | undefined

@@ -127,6 +127,62 @@ describe('apply route endpoint translation', () => {
     expect(global.fetch).not.toHaveBeenCalled()
   })
 
+  it('uses the selected R5 operation with the instance-level subject request', async () => {
+    ;(global.fetch as jest.Mock).mockResolvedValue(
+      makeFetchResponse({ resourceType: 'Bundle', type: 'collection' })
+    )
+
+    await POST(
+      makeRequest({
+        cpgEngineEndpointPayload:
+          'http://localhost:8080/fhir/PlanDefinition/{id}/$apply',
+        applyVersion: 'R5',
+        planDefinition: {
+          resourceType: 'PlanDefinition',
+          id: 'plan-example',
+          status: 'active',
+        },
+      })
+    )
+
+    expect(global.fetch).toHaveBeenCalledWith(
+      'http://host.docker.internal:8080/fhir/PlanDefinition/plan-example/$r5.apply',
+      expect.objectContaining({ method: 'POST' })
+    )
+    expect(
+      JSON.parse((global.fetch as jest.Mock).mock.calls[0][1].body).parameter
+    ).toEqual([{ name: 'subject', valueString: 'Patient/example' }])
+  })
+
+  it('reports the selected R5 operation name in errors', async () => {
+    ;(global.fetch as jest.Mock).mockResolvedValue(
+      makeFetchResponse(
+        {
+          resourceType: 'OperationOutcome',
+          issue: [{ severity: 'error', code: 'processing' }],
+        },
+        400
+      )
+    )
+
+    const response = await POST(
+      makeRequest({
+        cpgEngineEndpointPayload:
+          'http://localhost:8080/fhir/PlanDefinition/{id}/$apply',
+        applyVersion: 'R5',
+        planDefinition: {
+          resourceType: 'PlanDefinition',
+          id: 'plan-example',
+          status: 'active',
+        },
+        includeRequestDetails: true,
+      })
+    )
+    const result = await response.json()
+
+    expect(result.message).toContain('Error running $r5.apply')
+  })
+
   it('returns user-facing endpoint names in downstream error messages', async () => {
     ;(global.fetch as jest.Mock).mockResolvedValue(
       makeFetchResponse(
@@ -168,6 +224,6 @@ describe('apply route endpoint translation', () => {
       JSON.parse((global.fetch as jest.Mock).mock.calls[0][1].body)
     )
     expect(result.response).toEqual(outcome)
-    expect(result.message).toContain('Error running $apply')
+    expect(result.message).toContain('Error running $r5.apply')
   })
 })

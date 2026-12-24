@@ -5,7 +5,7 @@ import {
   toServerReachableEndpointUrl,
   toUserFacingEndpointText,
 } from './endpointUrls'
-import { resolveApplyEndpoint } from 'utils/fhirApplyEndpoint'
+import { ApplyVersion, resolveApplyEndpoint } from 'utils/fhirApplyEndpoint'
 
 const getQuestionnaireCanonical = (questionnaire: fhir4.Questionnaire) => {
   if (questionnaire.url != null) {
@@ -18,6 +18,18 @@ const getQuestionnaireCanonical = (questionnaire: fhir4.Questionnaire) => {
     : fallbackUrl
 }
 
+const getApplyOperationName = (endpointUrl: string): string => {
+  try {
+    const operationSegment =
+      new URL(endpointUrl).pathname.split('/').filter(Boolean).pop() ?? ''
+    return operationSegment.startsWith('$')
+      ? decodeURIComponent(operationSegment)
+      : '$apply'
+  } catch {
+    return '$apply'
+  }
+}
+
 export interface ApplyPayload {
   dataPayload?: fhir4.Bundle
   subjectPayload: string
@@ -28,6 +40,7 @@ export interface ApplyPayload {
   planDefinition: fhir4.PlanDefinition
   questionnaire?: fhir4.Questionnaire
   includeRequestDetails?: boolean
+  applyVersion?: ApplyVersion
 }
 
 export async function POST(req: NextRequest) {
@@ -41,12 +54,14 @@ export async function POST(req: NextRequest) {
     planDefinition,
     questionnaire,
     includeRequestDetails,
+    applyVersion,
   } = (await req.json()) as ApplyPayload
   let applyEndpoint: ReturnType<typeof resolveApplyEndpoint>
   try {
     applyEndpoint = resolveApplyEndpoint(
       cpgEngineEndpointPayload,
-      planDefinition?.id
+      planDefinition?.id,
+      applyVersion
     )
   } catch (error) {
     const message =
@@ -209,14 +224,15 @@ export async function POST(req: NextRequest) {
     const json = await response.json()
 
     if (!response.ok) {
+      const operationName = getApplyOperationName(serverCpgEngineEndpoint)
       const message = toUserFacingEndpointText(
-        `Error running $apply: ${JSON.stringify(json)}`
+        `Error running ${operationName}: ${JSON.stringify(json)}`
       )
-      console.error(`Error running $apply (HTTP ${response.status})`)
+      console.error(`Error running ${operationName} (HTTP ${response.status})`)
       return NextResponse.json(
         includeRequestDetails
           ? {
-              message: `Error running $apply (HTTP ${response.status}).`,
+              message: `Error running ${operationName} (HTTP ${response.status}).`,
               request: parameters,
               response: json,
             }

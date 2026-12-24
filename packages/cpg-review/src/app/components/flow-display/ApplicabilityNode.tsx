@@ -1,5 +1,6 @@
 import Image from 'next/image'
-import '@/styles/node.css'
+// @ts-ignore: Next.js provides the global declaration for CSS side-effect imports
+import '../../styles/node.css'
 import { NodeProps } from '../../types/NodeProps'
 import { Tooltip } from 'antd'
 import { InfoCircleFilled } from '@ant-design/icons'

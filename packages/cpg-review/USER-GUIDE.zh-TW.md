@@ -71,6 +71,7 @@ Docker 方式需要 Docker 與可執行 Bash 的環境。若使用者、瀏覽�
 ## 檢視流程圖與資源內容
 
 - 流程圖中的節點表示指引的行動或相關資源。點選節點可在側邊面板檢視內容。
+- 若 PlanDefinition 或 RequestGroup 形成循環參照，流程圖會在相應節點顯示 **circular reference; expansion stopped**，並停止展開該分支。
 - 使用流程圖控制按鈕縮放、調整視野；也可利用左下角縮圖定位。展開／收合按鈕可切換整體展開狀態；可展開節點上的向下圖示可展開其子節點。
 - 在側邊面板可切換 **Text** 與 **JSON**。**Text** 顯示格式化的屬性；Questionnaire 會以唯讀問卷呈現。透過內容中的連結可繼續檢視可解析的相關資源，並使用返回按鈕回到上一層。
 - 拖曳流程圖與側邊面板之間的分隔線可調整寬度；按面板右上角的關閉圖示可關閉面板。
@@ -96,12 +97,15 @@ Docker 方式需要 Docker 與可執行 Bash 的環境。若使用者、瀏覽�
 
 | 欄位                     | 設定方式                                                                                                                |
 | ------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| **Apply Version**        | 選擇 R4 或 R5；instance-level 分別使用伺服器的 `$apply` 或 `$r5.apply` 操作。                                           |
 | **CPG Engine Endpoint**  | `https://fhir.example.org/fhir/PlanDefinition/{id}/$apply`。送出時 `{id}` 會替換為所選 PlanDefinition 的 `id`。         |
 | **Data Endpoint**        | 用於在瀏覽器搜尋病人；通常設為 FHIR Server 基底網址。操作只傳送 subject，FHIR Server 必須能從自己的資料來源解析該病人。 |
 | **Content Endpoint**     | 標準 instance-level 操作不會接收此欄位；引擎伺服器需自行設定內容資源來源。                                              |
 | **Terminology Endpoint** | 標準 instance-level 操作不會接收此欄位；引擎伺服器需自行設定術語服務。                                                  |
 
 Instance-level 操作會以 FHIR `Parameters` 傳送 subject，不會傳送 PlanDefinition 資源、病人 Bundle，或 Data／Content／Terminology Endpoint 參數；伺服器必須能以該 PlanDefinition ID 及 subject 執行操作。若 PlanDefinition 來自本機套件，請確認相同 ID 的資源已存在於引擎伺服器。此模式不能使用套件內的病人 Bundle，請選擇可由引擎伺服器解析的病人。標準 FHIR R4 操作回傳 CarePlan，CPG Review 會將其活動呈現在流程圖；若 CarePlan 內含 RequestGroup，也會使用該資源顯示結果。若伺服器使用 type-level `$apply` 或自訂參數／回應格式，請依伺服器文件設定；不含 `{id}` 的網址會沿用既有 type-level 請求格式。
+
+版本選擇僅切換 instance-level `$apply` 與 `$r5.apply` 操作名稱，其他自訂操作及 type-level 網址不受影響；不會轉換伺服器或資源的 FHIR 版本。`$r5.apply` 必須由目標伺服器提供，且不是所有伺服器的標準 R5 操作路徑。工具目前以 R4 資源處理流程圖，尚未支援將原生 R5 RequestOrchestration 繪製為流程圖；可查看原始 Response JSON。設定會保存在瀏覽器；舊的 instance-level `$r5.apply` 設定會預選 R5。
 
 若同一台 FHIR Server 也提供病人搜尋，可將 **Data Endpoint** 設為它的基底網址；從 **FHIR Server** 直接載入 PlanDefinition 不會自動填入端點，也不代表該伺服器支援 `$apply`。請勿保留 `localhost:8080` 範例值，除非伺服器確實使用該位址與操作路徑。
 

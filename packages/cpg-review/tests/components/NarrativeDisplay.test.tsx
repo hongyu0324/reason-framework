@@ -1,7 +1,7 @@
 import React from 'react'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
-import NarrativeDisplay from 'components/narrative-display/NarrativeDisplay'
+import NarrativeDisplay from '../../src/app/components/narrative-display/NarrativeDisplay'
 
 const mockUseBuildForm = jest.fn((_params: unknown) => false)
 

@@ -2,6 +2,7 @@
 
 import { Collapse, Input } from 'antd'
 import { forwardRef, useEffect, useImperativeHandle, useState } from 'react'
+import { ApplyVersion } from 'utils/fhirApplyEndpoint'
 
 const STORAGE_KEY = 'endpointsConfig'
 
@@ -10,6 +11,7 @@ const DEFAULTS = {
   contentEndpoint: 'http://localhost:8080/fhir',
   txEndpoint: 'http://localhost:8080/fhir',
   dataEndpoint: 'http://localhost:8080/fhir',
+  applyVersion: 'R4' as ApplyVersion,
 }
 
 export interface EndpointsConfig {
@@ -17,6 +19,7 @@ export interface EndpointsConfig {
   contentEndpoint: string
   txEndpoint: string
   dataEndpoint: string
+  applyVersion: ApplyVersion
 }
 
 export interface EndpointsConfigurationHandle {
@@ -32,7 +35,22 @@ function loadFromStorage(): EndpointsConfig {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (raw) {
-      return { ...DEFAULTS, ...JSON.parse(raw) }
+      const saved = JSON.parse(raw)
+      const inferredVersion =
+        typeof saved.cpgEngineEndpoint === 'string' &&
+        /\/PlanDefinition\/(?:\{id\}|%7Bid%7D)\/\$r5\.apply(?:[?#]|$)/i.test(
+          saved.cpgEngineEndpoint
+        )
+          ? 'R5'
+          : 'R4'
+      return {
+        ...DEFAULTS,
+        ...saved,
+        applyVersion:
+          saved.applyVersion === 'R4' || saved.applyVersion === 'R5'
+            ? saved.applyVersion
+            : inferredVersion,
+      }
     }
   } catch {
     // ignore parse errors
@@ -81,7 +99,9 @@ const EndpointsConfiguration = forwardRef<
     },
   }))
 
-  function updateField(field: keyof EndpointsConfig, value: string) {
+  function updateField<
+    K extends keyof EndpointsConfig
+  >(field: K, value: EndpointsConfig[K]) {
     const next = { ...config, [field]: value }
     setConfig(next)
     persistConfig(next)
@@ -115,10 +135,35 @@ const EndpointsConfiguration = forwardRef<
           </div>
 
           <div className="endpoints-config-field">
+            <label htmlFor="apply-version" className="form-title">
+              Apply Version
+            </label>
+            <p className="form-description">
+              For instance-level endpoints, R4 uses $apply and R5 uses the
+              server&apos;s $r5.apply operation. Type-level and custom operation
+              endpoints are not changed.
+            </p>
+            <select
+              id="apply-version"
+              value={config.applyVersion}
+              onChange={(e) =>
+                updateField(
+                  'applyVersion',
+                  e.target.value === 'R5' ? 'R5' : 'R4'
+                )
+              }
+            >
+              <option value="R4">R4</option>
+              <option value="R5">R5</option>
+            </select>
+          </div>
+
+          <div className="endpoints-config-field">
             <h3 className="form-title">CPG Engine Endpoint</h3>
             <p className="form-description">
               Use {'{id}'} in the PlanDefinition instance-level $apply path to
-              insert the selected PlanDefinition ID.
+              insert the selected PlanDefinition ID. The selected version
+              determines the operation name.
             </p>
             <Input
               placeholder="http://localhost:8080/fhir/PlanDefinition/{id}/$apply"

@@ -1,5 +1,4 @@
-import '@/styles/narrativeDisplay.css'
-import BrowserResolver from 'resolver/browser'
+import BrowserResolver from '../../resolver/browser'
 import { Route, Routes, useNavigate } from 'react-router-dom'
 import { useEffect } from 'react'
 import NarrativeDisplay from './NarrativeDisplay'

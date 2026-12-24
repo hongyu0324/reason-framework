@@ -12,13 +12,13 @@ import { useEffect, useState } from 'react'
 import { CloseOutlined } from '@ant-design/icons'
 import type { RadioChangeEvent } from 'antd'
 import { Radio } from 'antd'
-import BrowserResolver from 'resolver/browser'
+import BrowserResolver from '../../resolver/browser'
 import CodeBlock from './CodeBlock'
 import BackButton from '../BackButton'
 import SingleDisplayItem from './SingleDisplayItem'
 import ReadOnlyQuestionnaireRenderer from './ReadOnlyQuestionnaireRenderer'
 import { NodeContent } from '@/types/NodeProps'
-import '@/styles/narrativeDisplay.css'
+import '../../styles/narrativeDisplay.css'
 
 const META = [
   'id',

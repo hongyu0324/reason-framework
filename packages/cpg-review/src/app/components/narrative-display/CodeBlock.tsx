@@ -1,6 +1,6 @@
 import hljs from 'highlight.js'
 import { FC, useEffect, useRef } from 'react'
-import '@/styles/narrativeDisplay.css'
+import '../../styles/narrativeDisplay.css'
 
 interface CodeBlock {
   code: string

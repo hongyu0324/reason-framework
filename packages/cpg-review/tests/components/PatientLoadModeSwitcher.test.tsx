@@ -1,17 +1,17 @@
 import React from 'react'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import PatientLoadModeSwitcher from 'components/apply-form/PatientLoadModeSwitcher'
+import PatientLoadModeSwitcher from '../../src/app/components/apply-form/PatientLoadModeSwitcher'
 
 // Mock child panels so switcher tests stay focused on tab behavior
-jest.mock('components/apply-form/FhirPatientSearchPanel', () => ({
+jest.mock('../../src/app/components/apply-form/FhirPatientSearchPanel', () => ({
   __esModule: true,
   default: ({ dataEndpointUrl }: { dataEndpointUrl: string }) => (
     <div data-testid="fhir-panel">FHIR Panel ({dataEndpointUrl})</div>
   ),
 }))
 
-jest.mock('components/apply-form/PatientSelectionPanel', () => ({
+jest.mock('../../src/app/components/apply-form/PatientSelectionPanel', () => ({
   __esModule: true,
   default: (props: { searchPlaceholder?: string; sourceFilter?: string }) => (
     <div
